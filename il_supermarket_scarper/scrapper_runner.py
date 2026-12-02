@@ -1,6 +1,8 @@
 import datetime
 import time
 import asyncio
+import os
+import signal
 from multiprocessing import Pool, Manager
 
 from .scrappers_factory import ScraperFactory
@@ -172,21 +174,46 @@ async def _scrape_one(  # pylint: disable=too-many-locals
         if not (shutdown_flag and shutdown_flag.value):
             Logger.info(f"[{chain_name}] Continuing to next run...")
 
-    # a run left early on shutdown never reports completion, which would write them
-    scraper.status.flush()
     Logger.info(f"done scraping {chain_name}")
     if file_output is not None:
         await file_output.close()
 
 
+class _Terminated(SystemExit):
+    """Raised on SIGTERM. As a ``SystemExit`` asyncio passes it straight up."""
+
+
+def _raise_terminated(signum, _frame):
+    raise _Terminated(128 + signum)
+
+
 def scrape_one_wrap(chain_scrapper_class, kwargs):
-    """scrape one wrapper, each with its own event loop"""
+    """scrape one wrapper, each with its own event loop
+
+    Status records held for a batched write are written however the run ends,
+    including ``Pool.terminate``. Nothing can write them if the process is
+    killed outright (SIGKILL, out of memory, power loss).
+    """
+    previous_handler = signal.signal(signal.SIGTERM, _raise_terminated)
+    status_database = kwargs.get("status_database")
     loop = asyncio.new_event_loop()
+    terminated = None
     try:
         asyncio.set_event_loop(loop)
         return loop.run_until_complete(_scrape_one(chain_scrapper_class, **kwargs))
+    except _Terminated as error:
+        terminated = error
+        raise
     finally:
-        loop.close()
+        try:
+            if status_database is not None:
+                status_database.flush()
+        finally:
+            if terminated is not None:
+                # leave at once: waiting for download threads would stall the pool
+                os._exit(terminated.code)  # pylint: disable=protected-access
+            signal.signal(signal.SIGTERM, previous_handler)
+            loop.close()
 
 
 class MainScrapperRunner:  # pylint: disable=too-many-instance-attributes

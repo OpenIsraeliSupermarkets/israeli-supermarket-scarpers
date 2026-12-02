@@ -114,12 +114,14 @@ class ScraperStatus:
         self, folder_name: str, completed_successfully: bool = True
     ):
         """Report when scraping is completed."""
-        self._insert_global_status(
-            ScraperStatus.ESTIMATED_SIZE,
-            folder_size=log_folder_details(folder_name),
-            completed_successfully=completed_successfully,
-        )
-        self.flush()
+        try:
+            self._insert_global_status(
+                ScraperStatus.ESTIMATED_SIZE,
+                folder_size=log_folder_details(folder_name),
+                completed_successfully=completed_successfully,
+            )
+        finally:
+            self.flush()
 
     def register_download_fail(self, error, file_details):
         """report when the scraping in failed

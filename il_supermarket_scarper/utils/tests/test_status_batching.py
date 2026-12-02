@@ -2,10 +2,13 @@
 
 import json
 import os
+import subprocess
+import sys
 import tempfile
 import unittest
 from unittest import mock
 
+from il_supermarket_scarper import scrapper_runner
 from il_supermarket_scarper.scrappers.good_pharm import GoodPharm
 from il_supermarket_scarper.utils import DiskFileOutput, FileEntry
 from il_supermarket_scarper.utils.databases import (
@@ -13,9 +16,45 @@ from il_supermarket_scarper.utils.databases import (
     create_status_database_for_scraper,
 )
 from il_supermarket_scarper.utils.databases.json_file import SCRAPER_BATCH_SIZE
+from il_supermarket_scarper.utils.scraping import scraper_status
 from il_supermarket_scarper.utils.scraping.scraper_status import ScraperStatus
 
 EVENTS = "events"
+
+# a pool worker that records one file, then runs until the pool ends it
+WORKER = """
+import asyncio, os, signal, sys, time
+from multiprocessing import Pool
+from il_supermarket_scarper import scrapper_runner
+from il_supermarket_scarper.utils.databases import JsonDataBase
+
+
+async def endless(_chain, status_database):
+    status_database.insert_document("events", {"file_name": "a"})
+    marker = os.path.join(status_database.base_path, "ready")
+    with open(marker + ".tmp", "w") as file:
+        file.write(str(os.getpid()))
+    os.replace(marker + ".tmp", marker)
+    await asyncio.sleep(600)
+
+
+scrapper_runner._scrape_one = endless
+
+if __name__ == "__main__":
+    database = JsonDataBase("chain", sys.argv[1], batch_size=100)
+    marker = os.path.join(sys.argv[1], "ready")
+    pool = Pool(1)
+    pool.starmap_async(
+        scrapper_runner.scrape_one_wrap,
+        [("GOOD_PHARM", {"status_database": database})],
+    )
+    while not os.path.exists(marker):
+        time.sleep(0.05)
+    ENDING
+    time.sleep(0.5)
+    pool.terminate()
+    pool.join()
+"""
 
 
 def _on_disk(database, collection=EVENTS):
@@ -123,6 +162,62 @@ class TestScraperStatusBatching(_Base):
         status.on_scrape_completed(self.base)
         self.assertEqual(_on_disk(status.database), ["a", "a"])
         self.assertEqual(len(_on_disk(status.database, "global_status")), 2)
+
+
+class TestFlushWhenARunFails(_Base):
+    """Held records are written in ``finally``."""
+
+    def test_completion_writes_even_if_it_fails(self):
+        """An error while reporting completion does not strand the batch."""
+        status = ScraperStatus("chain", status_path=self.base)
+        status.register_saw_file("a", "http://x/a", 1)
+        with mock.patch.object(
+            scraper_status, "log_folder_details", side_effect=OSError("gone")
+        ):
+            with self.assertRaises(OSError):
+                status.on_scrape_completed(self.base)
+        self.assertEqual(_on_disk(status.database), ["a"])
+
+    def test_runner_writes_when_the_run_raises(self):
+        """A run that dies with an error still writes what it recorded."""
+        database = self._database(batch_size=100)
+
+        async def failing(_chain, status_database):
+            self._insert(status_database, "a")
+            raise RuntimeError("boom")
+
+        with mock.patch.object(scrapper_runner, "_scrape_one", failing):
+            with self.assertRaises(RuntimeError):
+                scrapper_runner.scrape_one_wrap(
+                    "GOOD_PHARM", {"status_database": database}
+                )
+        self.assertEqual(_on_disk(database), ["a"])
+
+
+@unittest.skipIf(os.name == "nt", "terminate does not send a signal on Windows")
+class TestFlushOnTerminate(_Base):
+    """``MainScrapperRunner.shutdown`` ends its workers with ``Pool.terminate``."""
+
+    def _end_worker(self, ending):
+        script = os.path.join(self.base, "run.py")
+        with open(script, "w", encoding="utf-8") as file:
+            file.write(WORKER.replace("ENDING", ending))
+        subprocess.run(
+            [sys.executable, script, self.base],
+            check=True,
+            timeout=60,
+            env={**os.environ, "PYTHONPATH": os.pathsep.join(sys.path)},
+        )
+        return _on_disk(JsonDataBase("chain", self.base))
+
+    def test_terminated_pool_writes_held_records(self):
+        """The records survive, and terminate does not hang."""
+        self.assertEqual(self._end_worker("pass"), ["a"])
+
+    def test_killed_worker_loses_held_records(self):
+        """The limit of what ``finally`` can do."""
+        ending = "os.kill(int(open(marker).read()), signal.SIGKILL)"
+        self.assertEqual(self._end_worker(ending), [])
 
 
 class TestListingFlush(unittest.IsolatedAsyncioTestCase):
