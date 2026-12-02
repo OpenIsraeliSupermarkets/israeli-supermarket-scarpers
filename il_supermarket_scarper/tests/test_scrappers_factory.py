@@ -377,19 +377,29 @@ def test_meshnat_yosef_worker_outage_rule_is_scoped_to_meshnat_yosef_1():
 
 def test_store_only_rules_match_by_content_not_list_identity():
     """Store-only rules accept any store-only sequence and reject mixed requests."""
-    afternoon = datetime(2026, 9, 17, 15, 0)
+    morning = datetime(2026, 9, 17, 8, 0)
     store = FileTypesFilters.STORE_FILE.name
+    name = "CITY_MARKET_SHOPS"
+    with patch("il_supermarket_scarper.scraper_stability._now", return_value=morning):
+        assert ScraperStability.is_validate_scraper_found_no_files(
+            name, files_types=(store,)
+        )
+        assert not ScraperStability.is_validate_scraper_found_no_files(
+            name, files_types=[store, FileTypesFilters.PRICE_FILE.name]
+        )
+        assert not ScraperStability.is_validate_scraper_found_no_files(
+            name, files_types=None
+        )
+
+
+def test_daily_store_publishers_may_not_return_no_store_files():
+    """Super Yuda and Yellow publish a store file every day (issue #237)."""
+    afternoon = datetime(2026, 12, 2, 15, 0)
     with patch("il_supermarket_scarper.scraper_stability._now", return_value=afternoon):
         for name in ("SUPER_YUDA", "YELLOW"):
-            assert ScraperStability.is_validate_scraper_found_no_files(
-                name, files_types=(store,)
-            )
             assert not ScraperStability.is_validate_scraper_found_no_files(
-                name, files_types=[store, FileTypesFilters.PRICE_FILE.name]
-            )
-            assert not ScraperStability.is_validate_scraper_found_no_files(
-                name, files_types=None
-            )
+                name, files_types=[FileTypesFilters.STORE_FILE.name]
+            ), name
 
 
 def test_yellow_promo_update_empty_only_on_weekend():

@@ -16,6 +16,7 @@ from il_supermarket_scarper.scraper_stability import (
 from il_supermarket_scarper.utils.files.file_types import FileTypesFilters
 
 STORE_ONLY = [FileTypesFilters.STORE_FILE.name]
+PROMO_ONLY = [FileTypesFilters.PROMO_FILE.name]
 
 
 def _payload(record):
@@ -29,18 +30,18 @@ def test_warning_is_not_filtered_by_pytest_ini():
     assert not issubclass(StaleStabilityRuleWarning, UserWarning)
 
 
-def test_warns_when_store_rule_approved_but_files_found():
-    """Yellow's "no store files" rule with a store file back is reported."""
+def test_warns_when_rule_approved_but_files_found():
+    """Wolt's "no update files" rule with a promo update file back is reported."""
     with pytest.warns(StaleStabilityRuleWarning) as records:
         assert ScraperStability.warn_if_files_found_when_empty_approved(
-            "YELLOW", 1, limit=1, files_types=STORE_ONLY
+            "WOLT", 1, limit=1, files_types=PROMO_ONLY
         )
     payload = _payload(records[0])
     assert payload == {
-        "scraper": "YELLOW",
-        "rule": "Yellow",
+        "scraper": "WOLT",
+        "rule": "WoltPublishesOnlyFullFiles",
         "files_found": 1,
-        "files_types": STORE_ONLY,
+        "files_types": PROMO_ONLY,
         "store_id": None,
         "when_date": None,
         "limit": 1,
@@ -65,8 +66,8 @@ def test_warns_for_store_id_rule_with_date():
 @pytest.mark.parametrize(
     "scraper, files_found, kwargs",
     [
-        ("YELLOW", 0, {"files_types": STORE_ONLY}),  # empty, as the rule says
-        ("YELLOW", 1, {"files_types": None}),  # rule did not approve empty
+        ("WOLT", 0, {"files_types": PROMO_ONLY}),  # empty, as the rule says
+        ("WOLT", 1, {"files_types": None}),  # rule did not approve empty
         (ScraperFactory.BAREKET.name, 1, {"files_types": STORE_ONLY}),  # no rule
         ("QUIK", 1, {}),  # deprecated, never run
     ],
@@ -88,7 +89,7 @@ def test_no_warning_when_only_generic_probe_window_approved():
     ), warnings.catch_warnings():
         warnings.simplefilter("error", StaleStabilityRuleWarning)
         assert not ScraperStability.warn_if_files_found_when_empty_approved(
-            "YELLOW", 1, files_types=STORE_ONLY
+            "WOLT", 1, files_types=PROMO_ONLY
         )
 
 
@@ -99,18 +100,18 @@ def test_no_warning_for_always_failing():
     ), warnings.catch_warnings():
         warnings.simplefilter("error", StaleStabilityRuleWarning)
         assert not ScraperStability.warn_if_files_found_when_empty_approved(
-            "YELLOW", 1, files_types=STORE_ONLY
+            "WOLT", 1, files_types=PROMO_ONLY
         )
 
 
 def test_no_warning_after_rule_expired():
     """An expired rule no longer approves "no files", so it can't be stale."""
     with patch.object(
-        ScraperStability.YELLOW.value,
+        ScraperStability.WOLT.value,
         "pass_expiration_date",
         return_value=datetime(2000, 1, 1),
     ), warnings.catch_warnings():
         warnings.simplefilter("error", StaleStabilityRuleWarning)
         assert not ScraperStability.warn_if_files_found_when_empty_approved(
-            "YELLOW", 1, files_types=STORE_ONLY
+            "WOLT", 1, files_types=PROMO_ONLY
         )

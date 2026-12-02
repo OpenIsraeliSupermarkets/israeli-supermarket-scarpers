@@ -353,38 +353,8 @@ class CityMarketShopsStores(FullyStable):
         ) or cls.searching_for_store_before_noon(files_types=files_types)
 
 
-class SuperYuda(FullyStable):
-    """Super Yuda is stablity"""
-
-    @classmethod
-    def pass_expiration_date(cls):
-        return datetime(2027, 1, 1)
-
-    @classmethod
-    def searching_for_store_full(cls, files_types=None, **_):
-        """if the execution is in saturday"""
-        return requests_only(files_types, [FileTypesFilters.STORE_FILE])
-
-    @classmethod
-    def failire_valid(
-        cls, when_date=None, files_types=None, utilize_date_param=True, **_
-    ):
-        """return true if the parser is stble"""
-        return super(cls, SuperYuda).failire_valid(
-            when_date=when_date,
-            files_types=files_types,
-            utilize_date_param=utilize_date_param,
-        ) or cls.searching_for_store_full(files_types=files_types)
-
-
 class Yellow(FullyStable):
-    """Yellow (Paz / יילו) does not publish store files.
-
-    Evidence 2026-08-30: FTP url.retail.publishedprices.co.il user Paz_bo
-    listed 591 Price/Promo files (dated 2026-08-30) and 0 filenames containing
-    'store'. Root listing has no subdirectories. Other Yellow file types scrape
-    successfully. CPFTA still lists יילו (page update 12.08.2026):
-    https://www.gov.il/he/pages/cpfta_prices_regulations
+    """Yellow (Paz / יילו) publishes few promo updates on weekends.
 
     Yellow publishes few or no Promo (update) files over the weekend (issue
     #220). Evidence from the daily Kaggle scraper status (versions 600-718,
@@ -411,11 +381,6 @@ class Yellow(FullyStable):
         return datetime(2027, 1, 1)
 
     @classmethod
-    def searching_for_store_full(cls, files_types=None, **_):
-        """Yellow FTP listing contains no store files."""
-        return requests_only(files_types, [FileTypesFilters.STORE_FILE])
-
-    @classmethod
     def weekend_promo_gap(cls, when_date=None, files_types=None, **_):
         """Promo (update) files are sparse on Saturday and late on Sunday."""
         if files_types is None or list(files_types) != [
@@ -437,15 +402,11 @@ class Yellow(FullyStable):
         cls, when_date=None, files_types=None, utilize_date_param=True, **_
     ):
         """return true if the parser is stble"""
-        return (
-            super(cls, Yellow).failire_valid(
-                when_date=when_date,
-                files_types=files_types,
-                utilize_date_param=utilize_date_param,
-            )
-            or cls.searching_for_store_full(files_types=files_types)
-            or cls.weekend_promo_gap(when_date=when_date, files_types=files_types)
-        )
+        return super(cls, Yellow).failire_valid(
+            when_date=when_date,
+            files_types=files_types,
+            utilize_date_param=utilize_date_param,
+        ) or cls.weekend_promo_gap(when_date=when_date, files_types=files_types)
 
 
 class QuikSiteIsDown(DeprecatedScraper):
@@ -648,7 +609,6 @@ class ScraperStability(Enum):
     HET_COHEN_NEW_SOURCE = HetCohenNewSource
     YAYNO_BITAN_AND_CARREFOUR = YaynotBitanAndCarrefour
     QUIK = QuikSiteIsDown
-    SUPER_YUDA = SuperYuda
     YELLOW = Yellow
     COFIX = PublishOnlyStores
     # SALACH_DABACH = DoNotPublishStores
