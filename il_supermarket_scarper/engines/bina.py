@@ -131,7 +131,7 @@ class Bina(Aspx):
         consumed, so a limited scrape that is satisfied early never sends them.
         """
         seen = set()
-        store_codes = []
+        store_codes: list = []
         queries = self._listing_queries(files_types, store_id, when_date)
 
         while queries:
