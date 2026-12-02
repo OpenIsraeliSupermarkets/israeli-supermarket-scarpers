@@ -197,21 +197,21 @@ def scrape_one_wrap(chain_scrapper_class, kwargs):
     previous_handler = signal.signal(signal.SIGTERM, _raise_terminated)
     status_database = kwargs.get("status_database")
     loop = asyncio.new_event_loop()
-    terminated = None
+    terminated = False
     try:
         asyncio.set_event_loop(loop)
         return loop.run_until_complete(_scrape_one(chain_scrapper_class, **kwargs))
-    except _Terminated as error:
-        terminated = error
+    except _Terminated:
+        terminated = True
         raise
     finally:
         try:
             if status_database is not None:
                 status_database.flush()
         finally:
-            if terminated is not None:
+            if terminated:
                 # leave at once: waiting for download threads would stall the pool
-                os._exit(terminated.code)  # pylint: disable=protected-access
+                os._exit(128 + signal.SIGTERM)  # pylint: disable=protected-access
             signal.signal(signal.SIGTERM, previous_handler)
             loop.close()
 

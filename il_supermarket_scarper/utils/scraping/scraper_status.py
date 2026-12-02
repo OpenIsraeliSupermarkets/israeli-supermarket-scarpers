@@ -1,3 +1,4 @@
+import contextlib
 import os
 import traceback
 from typing import Optional
@@ -60,6 +61,14 @@ class ScraperStatus:
     def flush(self):
         """Persist the status events still held for a batched write."""
         self.database.flush()
+
+    @contextlib.contextmanager
+    def flushing(self):
+        """Persist held events on leaving the block, however it is left."""
+        try:
+            yield
+        finally:
+            self.flush()
 
     def register_saw_file(
         self,
