@@ -155,6 +155,29 @@ class TestApplyLimitAfterFilters(unittest.IsolatedAsyncioTestCase):
             )
             self.assertEqual(state.file_pass_limit, 3)
 
+    async def test_only_own_chain_files_count_toward_limit(self):
+        """Zero-ID and other-chain files pass without using up the limit."""
+        zero = "PriceFull0000000000000-040-202609070001"
+        foreign = "PriceFull7290055700007-000-001-20260907-000001"
+        own = [f"PriceFull7290058249350-000-00{i}-20260907-000001" for i in (1, 2, 3)]
+        with tempfile.TemporaryDirectory() as tmp:
+            scraper = self._wolt(tmp)
+
+            async def listed():
+                for name in (zero, own[0], foreign, own[1], zero + "x", own[2]):
+                    yield FileEntry(
+                        name=name, url=f"http://example.test/{name}", size=1
+                    )
+
+            state = FilterState()
+            names = [
+                entry.name
+                async for entry in scraper.apply_limit(state, listed(), limit=2)
+            ]
+
+            self.assertEqual(names, [zero, own[0], foreign, own[1]])
+            self.assertEqual(state.file_pass_limit, 2)
+
     async def test_duplicate_listing_names_are_kept(self):
         """The same FileNm listed twice must both pass apply_limit."""
         with tempfile.TemporaryDirectory() as tmp:

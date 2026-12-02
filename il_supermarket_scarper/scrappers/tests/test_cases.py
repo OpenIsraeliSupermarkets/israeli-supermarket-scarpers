@@ -24,7 +24,7 @@ from il_supermarket_scarper.utils import (
     QueueFileOutput,
     InMemoryQueueHandler,
 )
-from il_supermarket_scarper.utils.scraping.state import FilterState
+from il_supermarket_scarper.utils.scraping.state import FilterState, is_chain_file
 from il_supermarket_scarper.utils.databases import AbstractDataBase
 
 
@@ -86,6 +86,7 @@ def make_test_case(scraper_enum, store_id, many_files=3):
         def _make_sure_filter_work(
             self,
             files_found,
+            chain_ids,
             file_type=None,
             limit=None,
             store_id=None,
@@ -111,18 +112,20 @@ def make_test_case(scraper_enum, store_id, many_files=3):
                         when_date.strftime("%Y%m%d") in file
                     ), f"{when_date} not in {file}"
 
-            # check limit
+            # the data really comes from this chain
+            own_files = self._files_of_chain(files_found, chain_ids)
             assert (
-                limit is None or len(files_found) == limit
-            ), f""" Found {files_found} f"files but should be {limit}"""
+                own_files or not files_found
+            ), f"no file of {chain_ids} in {files_found}"
 
-        def _make_sure_file_contain_chain_ids(self, chain_ids, file):
-            """make sure the scraper download only the chain id"""
-            found_chain_id = False
-            for possible_chain_ids in chain_ids:
-                if possible_chain_ids in file:
-                    found_chain_id = True
-            assert found_chain_id, f"should be one of {chain_ids} but {file}"
+            # check limit, which counts only this chain's files
+            assert (
+                limit is None or len(own_files) == limit
+            ), f"Found {files_found} but should hold {limit} files of {chain_ids}"
+
+        def _files_of_chain(self, files, chain_ids):
+            """the files named with one of the chain's IDs"""
+            return [file for file in files if is_chain_file(file, chain_ids)]
 
         def _make_sure_file_extension_is_xml(self, file_name):
             """make sure the file extension is xml"""
@@ -238,7 +241,7 @@ def make_test_case(scraper_enum, store_id, many_files=3):
                     "store_id": store_id,
                     "when_date": when_date,
                     "filter_null": True,
-                    "filter_zero": True,
+                    "filter_zero": False,
                     "min_size": 1,
                     "max_size": 10000000,
                 }
@@ -289,7 +292,7 @@ def make_test_case(scraper_enum, store_id, many_files=3):
                 elif expected_empty:
                     ScraperStability.warn_if_files_found_when_empty_approved(
                         scraper_enum.name,
-                        len(files_found),
+                        len(self._files_of_chain(files_found, scraper.get_chain_id())),
                         limit=limit,
                         files_types=file_type,
                         store_id=store_id,
@@ -299,6 +302,7 @@ def make_test_case(scraper_enum, store_id, many_files=3):
                 else:
                     self._make_sure_filter_work(
                         files_found,
+                        scraper.get_chain_id(),
                         file_type=file_type,
                         limit=limit,
                         store_id=store_id,
@@ -306,9 +310,6 @@ def make_test_case(scraper_enum, store_id, many_files=3):
                     )
 
                 for file in files_found:
-                    self._make_sure_file_contain_chain_ids(
-                        scraper.get_chain_id(), file
-                    )
                     self._make_sure_file_extension_is_xml(file)
 
                     self._make_sure_file_is_xml_readable(

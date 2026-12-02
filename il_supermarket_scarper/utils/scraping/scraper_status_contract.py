@@ -11,6 +11,7 @@ from pydantic_core import core_schema
 
 from il_supermarket_scarper.utils.files.file_types import FileTypesFilters
 from il_supermarket_scarper.utils.files.save_policy import SaveDecision
+from il_supermarket_scarper.utils.scraping.state import is_chain_file
 
 
 FILENAME_REGEX = re.compile(r"^[a-zA-Z0-9._-]+$")
@@ -56,6 +57,7 @@ class StartedStatus(BaseModel):
     status: str = "started"
     system_timestamp: Optional[datetime] = None
     limit: Optional[int] = None
+    chain_ids: Optional[List[str]] = None
     store_id: Optional[int] = None
     file_name_regex: Optional[str] = None
     re_download: Optional[List[str]] = None
@@ -256,12 +258,29 @@ class ScraperStatusOutput(BaseModel):
 
         return per_file
 
-    def _started_limit(self):
-        """Return the scrape limit from started status, or None."""
+    def _started(self) -> Optional[StartedStatus]:
+        """Return the first started status, or None."""
         for event in self.global_status:
             if isinstance(event, StartedStatus):
-                return event.limit
+                return event
         return None
+
+    def _is_within_limit(self, downloaded_names: list) -> bool:
+        """Downloaded files of the chain must not exceed the started limit.
+
+        Other files pass the limit uncounted. Without recorded chain IDs
+        every download counts.
+        """
+        started = self._started()
+        if started is None or started.limit is None:
+            return True
+        if started.chain_ids:
+            downloaded_names = [
+                name
+                for name in downloaded_names
+                if is_chain_file(name, started.chain_ids)
+            ]
+        return len(downloaded_names) <= started.limit
 
     def _has_started(self) -> bool:
         """True when at least one started global status exists."""
@@ -421,7 +440,8 @@ class ScraperStatusOutput(BaseModel):
         - Download outcomes / save_decision / verified listing_hash checks
         - No mixing of entry_id and name-only keys for the same FileNm
         - Any events or verified rows require a started global status
-        - If a started ``limit`` is set, downloaded stories must not exceed it
+        - If a started ``limit`` is set, downloaded stories of the started
+          ``chain_ids`` must not exceed it
 
         Note: Stories that were only saw/collected but never attempted (e.g., due to limit
         constraints) are not validated, as they were never intended to be downloaded.
@@ -433,11 +453,11 @@ class ScraperStatusOutput(BaseModel):
         if not self._validate_key_hygiene(per_file):
             return False
 
-        downloaded_count = 0
+        downloaded_names = []
 
         for status in per_file.values():
             if status["downloaded"]:
-                downloaded_count += 1
+                downloaded_names.append(status["file_name"])
             if (status["saw"] or status["collected"]) and not (
                 status["downloaded"] or status["failed"] or status["verified"]
             ):
@@ -446,8 +466,4 @@ class ScraperStatusOutput(BaseModel):
             if not self._story_attempt_is_valid(status):
                 return False
 
-        limit = self._started_limit()
-        if limit is not None and downloaded_count > limit:
-            return False
-
-        return True
+        return self._is_within_limit(downloaded_names)

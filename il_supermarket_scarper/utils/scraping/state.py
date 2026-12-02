@@ -1,3 +1,8 @@
+def is_chain_file(file_name, chain_ids):
+    """Whether the file is named with one of the chain's IDs."""
+    return any(chain_id in file_name for chain_id in chain_ids)
+
+
 class FilterState:  # pylint: disable=too-many-instance-attributes
     """Track the state of files as they pass through filters"""
 
@@ -12,3 +17,11 @@ class FilterState:  # pylint: disable=too-many-instance-attributes
         self.unique_seen = set()
         self.file_pass_limit = 0
         self.should_exit = False
+
+    def count_toward_limit(self, file_name, chain_ids):
+        """Count a passing file against the limit if it is one of this chain.
+
+        Files carrying another chain ID, or the all-zero one, pass uncounted.
+        """
+        if is_chain_file(file_name, chain_ids):
+            self.file_pass_limit += 1

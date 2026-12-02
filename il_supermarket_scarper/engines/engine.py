@@ -333,8 +333,8 @@ class Engine(ABC):  # pylint: disable=too-many-public-methods,too-many-instance-
         Args:
             state (FilterState): State object tracking filter statistics.
             intreable: Async generator yielding file tuples (link, name).
-            limit (int, optional): Maximum number of files to yield.
-                If None, no limit is applied. Defaults to None.
+            limit (int, optional): Maximum number of this chain's files to
+                yield; other files pass uncounted. Defaults to None (no limit).
             files_types (list, optional): File types to include.
                 If None, all types are included. Defaults to None.
             by_function (callable, optional): Function to extract string from file tuple.
@@ -349,10 +349,6 @@ class Engine(ABC):  # pylint: disable=too-many-public-methods,too-many-instance-
 
         Yields:
             tuple[str, str]: Filtered file tuples.
-
-        Note:
-            If random_selection is enabled, only files from the last 48 hours
-            are considered for selection.
         """
 
         # Stream one file at a time; date filters are online.
@@ -431,13 +427,13 @@ class Engine(ABC):  # pylint: disable=too-many-public-methods,too-many-instance-
                 # Stop consuming; caller should aclose upstream listing gens
                 # so parallel page/branch fetches can cancel.
                 break
-            state.file_pass_limit += 1
+            state.count_toward_limit(by_function(file), self.get_chain_id())
             yield file
 
         # raise error if there was nothing to download.
         if state.file_pass_limit == 0:
             Logger.warning(
-                f"No files to download for file files_types={files_types},"
+                f"No files of this chain to download for files_types={files_types},"
                 f"limit={limit},store_id={store_id},when_date={when_date}"
             )
 
@@ -603,6 +599,7 @@ class Engine(ABC):  # pylint: disable=too-many-public-methods,too-many-instance-
         self.forced = ForcedDownloads(re_download)
         self.status.on_scraping_start(
             limit=limit,
+            chain_ids=self.get_chain_id(),
             store_id=store_id,
             file_name_regex=file_name_regex,
             re_download=re_download,
