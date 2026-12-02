@@ -6,6 +6,7 @@ import os
 import uuid
 import json
 import xml.etree.ElementTree as ET
+from datetime import timedelta
 from lxml import etree
 from il_supermarket_scarper.utils import (
     FileTypesFilters,
@@ -15,12 +16,39 @@ from il_supermarket_scarper.utils import (
     change_xml_encoding,
     get_output_folder,
     ScraperStatusOutput,
+    DiskFileOutput,
+    _now,
 )
 from il_supermarket_scarper.scraper_stability import ScraperStability
 from il_supermarket_scarper.utils import (
     QueueFileOutput,
     InMemoryQueueHandler,
 )
+from il_supermarket_scarper.utils.scraping.state import FilterState
+from il_supermarket_scarper.utils.databases import AbstractDataBase
+
+
+class _DiscardingStatusDatabase(AbstractDataBase):
+    """Drops every status event.
+
+    The default JSON database rewrites its file for each listed name, which
+    takes minutes on a large listing and is not what a listing test checks.
+    """
+
+    def _do_insert_document(self, collection_name, document):
+        pass
+
+    def _do_insert_documents(self, collection_name, documents):
+        pass
+
+    def list_documents(self, collection_name):
+        return []
+
+    def _update_last_modified(self):
+        pass
+
+    def get_last_modified(self):
+        return None
 
 
 def make_test_case(scraper_enum, store_id, many_files=3):
@@ -289,6 +317,24 @@ def make_test_case(scraper_enum, store_id, many_files=3):
             finally:
                 self._delete_download_folder(dump_path)
 
+        async def _list_names(self, **kwargs):
+            """names of the files the site lists; nothing is downloaded"""
+            with tempfile.TemporaryDirectory() as tmpdirname:
+                scraper = scraper_enum.value(
+                    file_output=DiskFileOutput(storage_path=tmpdirname),
+                    status_database=_DiscardingStatusDatabase(scraper_enum.name),
+                )
+                try:
+                    return {
+                        entry.name
+                        async for entry in scraper.collect_files_details_from_site(
+                            FilterState(), **kwargs
+                        )
+                    }
+                finally:
+                    if os.path.exists(scraper.assigned_cookie):
+                        os.remove(scraper.assigned_cookie)
+
         def _get_temp_folder(self):
             """get a temp folder to download the files into"""
             return self.folder_name + str(uuid.uuid4().hex)
@@ -324,6 +370,34 @@ def make_test_case(scraper_enum, store_id, many_files=3):
         async def test_scrape_file_from_single_store(self):
             """test fetching only files from a ceriten store"""
             await self._clean_scarpe_delete(scraper_enum, store_id=store_id, limit=1)
+
+        async def test_listing_is_complete(self):
+            """a broad listing must hold every file that narrower listings find
+
+            A site that caps or pages its responses drops files from the broad
+            listing without any error. Only yesterday's files are listed, so the
+            test stays quick on sites that keep months of history. It is a full
+            day: early today there may be too few files to reach any cap.
+            """
+            if ScraperStability.is_deprecated(scraper_enum.name):
+                return
+
+            yesterday = _now() - timedelta(days=1)
+            # narrow listings go first, so a file published while the test
+            # runs cannot show up in them only
+            narrow = set()
+            for file_type in FileTypesFilters.all_types():
+                narrow |= await self._list_names(
+                    files_types=[file_type], when_date=yesterday
+                )
+            narrow |= await self._list_names(store_id=store_id, when_date=yesterday)
+            broad = await self._list_names(when_date=yesterday)
+
+            missing = sorted(narrow - broad)
+            assert not missing, (
+                f"{len(missing)} files are missing from the broad listing of "
+                f"{len(broad)} files, for example {missing[:5]}"
+            )
 
         async def test_scrape_file_today(self):
             """test fetching file from today"""
