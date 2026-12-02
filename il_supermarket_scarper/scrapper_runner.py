@@ -172,6 +172,8 @@ async def _scrape_one(  # pylint: disable=too-many-locals
         if not (shutdown_flag and shutdown_flag.value):
             Logger.info(f"[{chain_name}] Continuing to next run...")
 
+    # a run left early on shutdown never reports completion, which would write them
+    scraper.status.flush()
     Logger.info(f"done scraping {chain_name}")
     if file_output is not None:
         await file_output.close()
