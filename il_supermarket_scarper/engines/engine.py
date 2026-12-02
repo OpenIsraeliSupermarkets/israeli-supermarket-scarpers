@@ -206,7 +206,7 @@ class Engine(ABC):  # pylint: disable=too-many-public-methods,too-many-instance-
         Check if a file passes the bad files filter.
 
         Filters out files containing "0000000000000" (zero files) or "NULL"
-        (null files) based on the provided flags.
+        (null files, in any letter case) based on the provided flags.
 
         Args:
             file (tuple[str, str]): File tuple containing (link, name).
@@ -222,7 +222,7 @@ class Engine(ABC):  # pylint: disable=too-many-public-methods,too-many-instance-
         """
         if filter_zero and "0000000000000" in by_function(file):
             return False
-        if filter_null and "NULL" in by_function(file):
+        if filter_null and "null" in by_function(file).lower():
             return False
         return True
 

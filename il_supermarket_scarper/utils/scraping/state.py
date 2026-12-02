@@ -1,6 +1,6 @@
 def is_chain_source(file_name):
     """Whether the name can tell its chain: it is neither NULL nor all-zero."""
-    return "NULL" not in file_name and "0000000000000" not in file_name
+    return "null" not in file_name.lower() and "0000000000000" not in file_name
 
 
 class FilterState:  # pylint: disable=too-many-instance-attributes

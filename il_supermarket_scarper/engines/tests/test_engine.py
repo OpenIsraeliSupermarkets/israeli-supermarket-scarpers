@@ -180,6 +180,20 @@ class TestApplyLimitAfterFilters(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(names, [zero, regular[0], null, regular[1]])
             self.assertEqual(state.file_pass_limit, 2)
 
+    async def test_null_is_matched_in_any_letter_case(self):
+        """filter_null and the limit treat null, Null and NULL alike."""
+        with tempfile.TemporaryDirectory() as tmp:
+            scraper = self._wolt(tmp)
+            for spelling in ("NULL", "Null", "null"):
+                name = f"PriceFull{spelling}7290058249350-000-001-20260907-000001"
+                entry = FileEntry(name=name, url="http://example.test/a", size=1)
+                self.assertFalse(
+                    scraper.is_pass_bad_files_filter(entry, filter_null=True)
+                )
+                state = FilterState()
+                state.count_toward_limit(name)
+                self.assertEqual(state.file_pass_limit, 0)
+
     async def test_duplicate_listing_names_are_kept(self):
         """The same FileNm listed twice must both pass apply_limit."""
         with tempfile.TemporaryDirectory() as tmp:
