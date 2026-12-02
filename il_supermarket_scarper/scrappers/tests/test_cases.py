@@ -375,26 +375,25 @@ def make_test_case(scraper_enum, store_id, many_files=3):
             """a broad listing must hold every file that narrower listings find
 
             A site that caps or pages its responses drops files from the broad
-            listing without any error. Only files named for yesterday or later
-            are compared, as sites differ in how much history they list.
+            listing without any error. Only yesterday's files are listed, so the
+            test stays quick on sites that keep months of history. It is a full
+            day: early today there may be too few files to reach any cap.
             """
             if ScraperStability.is_deprecated(scraper_enum.name):
                 return
 
+            yesterday = _now() - timedelta(days=1)
             # narrow listings go first, so a file published while the test
             # runs cannot show up in them only
             narrow = set()
             for file_type in FileTypesFilters.all_types():
-                narrow |= await self._list_names(files_types=[file_type])
-            narrow |= await self._list_names(store_id=store_id)
-            broad = await self._list_names()
+                narrow |= await self._list_names(
+                    files_types=[file_type], when_date=yesterday
+                )
+            narrow |= await self._list_names(store_id=store_id, when_date=yesterday)
+            broad = await self._list_names(when_date=yesterday)
 
-            since = (_now() - timedelta(days=1)).strftime("%Y%m%d")
-            missing = sorted(
-                name
-                for name in narrow - broad
-                if (date := re.search(r"-(20\d{6})", name)) and date.group(1) >= since
-            )
+            missing = sorted(narrow - broad)
             assert not missing, (
                 f"{len(missing)} files are missing from the broad listing of "
                 f"{len(broad)} files, for example {missing[:5]}"
