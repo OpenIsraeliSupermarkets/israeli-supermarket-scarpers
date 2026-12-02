@@ -19,6 +19,9 @@ class AbstractDataBase(ABC):
         """Insert many documents."""
         self._do_insert_documents(collection_name, documents)
 
+    def flush(self):
+        """Persist documents held back for a batched write (default: none)."""
+
     @abstractmethod
     def _do_insert_document(self, collection_name, document):
         """Persist a single document."""

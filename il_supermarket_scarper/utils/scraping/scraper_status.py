@@ -1,9 +1,11 @@
+import contextlib
 import os
 import traceback
 from typing import Optional
 import uuid
 
 from il_supermarket_scarper.utils.databases import AbstractDataBase, JsonDataBase
+from il_supermarket_scarper.utils.databases.json_file import SCRAPER_BATCH_SIZE
 from il_supermarket_scarper.utils.files.file_entry import FileEntry
 from il_supermarket_scarper.utils.files.file_output import FileOutput
 
@@ -38,7 +40,9 @@ class ScraperStatus:
                 status_path = os.path.join(
                     os.path.dirname(file_output.get_storage_path()), "status"
                 )
-            self.database = JsonDataBase(database_name, status_path)
+            self.database = JsonDataBase(
+                database_name, status_path, batch_size=SCRAPER_BATCH_SIZE
+            )
         else:
             self.database = status_database
         self.task_id: Optional[str] = None
@@ -52,6 +56,19 @@ class ScraperStatus:
             limit=limit,
             **additional_info,
         )
+        self.flush()  # show right away that a run began
+
+    def flush(self):
+        """Persist the status events still held for a batched write."""
+        self.database.flush()
+
+    @contextlib.contextmanager
+    def flushing(self):
+        """Persist held events on leaving the block, however it is left."""
+        try:
+            yield
+        finally:
+            self.flush()
 
     def register_saw_file(
         self,
@@ -106,11 +123,14 @@ class ScraperStatus:
         self, folder_name: str, completed_successfully: bool = True
     ):
         """Report when scraping is completed."""
-        self._insert_global_status(
-            ScraperStatus.ESTIMATED_SIZE,
-            folder_size=log_folder_details(folder_name),
-            completed_successfully=completed_successfully,
-        )
+        try:
+            self._insert_global_status(
+                ScraperStatus.ESTIMATED_SIZE,
+                folder_size=log_folder_details(folder_name),
+                completed_successfully=completed_successfully,
+            )
+        finally:
+            self.flush()
 
     def register_download_fail(self, error, file_details):
         """report when the scraping in failed

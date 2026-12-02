@@ -231,14 +231,15 @@ class Engine(ABC):  # pylint: disable=too-many-public-methods,too-many-instance-
         files: AsyncGenerator[FileEntry, None],
     ) -> AsyncGenerator[FileEntry, None]:
         """register the file as saw on site"""
-        async for file in files:
-            self.status.register_saw_file(
-                file_name=file.name,
-                link=file.url,
-                size=file.size,
-                entry_id=file.entry_id,
-            )
-            yield file
+        with self.status.flushing():  # also when only listing, with no scrape
+            async for file in files:
+                self.status.register_saw_file(
+                    file_name=file.name,
+                    link=file.url,
+                    size=file.size,
+                    entry_id=file.entry_id,
+                )
+                yield file
 
     async def filter_bad_files(
         self,

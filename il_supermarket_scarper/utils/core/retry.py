@@ -235,7 +235,7 @@ def __retry_files(
     retry_list: list = []
     all_results = []
     for i in range(num_of_retrys):
-        logger.info(f"File Retry: Itreation #{i},retry_list={retry_list}")
+        logger.info("File Retry: Itreation #%s,retry_list=%s", i, retry_list)
 
         if retry_list:
             # retry only the failed file names via an exact-name regex

@@ -8,7 +8,7 @@ from il_supermarket_scarper.utils.files.file_output import (
 from il_supermarket_scarper.utils.scraping.folders_name import DumpFolderNames
 
 from .base import AbstractDataBase
-from .json_file import JsonDataBase
+from .json_file import JsonDataBase, SCRAPER_BATCH_SIZE
 from .mongo import MongoDataBase
 
 
@@ -37,7 +37,9 @@ def create_status_database_for_scraper(scraper_name, config):
     if database_type == "json":
         # JSON file database
         base_path = config.get("base_path", "dumps/status")
-        return JsonDataBase(database_name, base_path=base_path)
+        return JsonDataBase(
+            database_name, base_path=base_path, batch_size=SCRAPER_BATCH_SIZE
+        )
 
     if database_type == "mongo":
         # MongoDB database

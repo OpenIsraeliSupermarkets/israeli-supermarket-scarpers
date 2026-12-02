@@ -1,6 +1,7 @@
 import os
 import json
 import tempfile
+import time
 from datetime import datetime
 import pytz
 from il_supermarket_scarper.utils.network.lock_utils import lock_by_string
@@ -8,13 +9,35 @@ from il_supermarket_scarper.utils.core.logger import Logger
 from il_supermarket_scarper.utils.scraping.status import _now
 from .base import AbstractDataBase
 
+# How many status documents a scraper writes together. Every write rewrites the
+# whole file, so writing each one costs more and more as the file grows.
+SCRAPER_BATCH_SIZE = 1000
+# A held document is written by the first insert made this long after it.
+FLUSH_AFTER_SECONDS = 30
+
 
 class JsonDataBase(AbstractDataBase):
-    """A class that represents a JSON-based database."""
+    """A class that represents a JSON-based database.
 
-    def __init__(self, database_name, base_path="json_db") -> None:
+    By default every insert is written at once. With ``batch_size`` above 1,
+    single inserts are held in memory and written together: once there are that
+    many, once the oldest is ``flush_after`` seconds old, before a read, and on
+    ``flush``. A process that is killed loses the documents still held.
+    """
+
+    def __init__(
+        self,
+        database_name,
+        base_path="json_db",
+        batch_size=1,
+        flush_after=FLUSH_AFTER_SECONDS,
+    ) -> None:
         super().__init__(database_name)
         self.base_path = base_path
+        self.batch_size = batch_size
+        self.flush_after = flush_after
+        self._held: dict = {}  # collection name -> documents not written yet
+        self._held_since = 0.0
         self.database_file = f"{self.database_name}.json"
         self._ensure_db_directory_exists()
         self._ensure_db_file_exists()
@@ -121,27 +144,46 @@ class JsonDataBase(AbstractDataBase):
             indent=4,
         )
 
-    @lock_by_string()
-    def _do_insert_documents(self, collection_name, documents):
-        """Persist many documents in one JSON write."""
+    def _append(self, collections):
+        """Add documents to their collections in one JSON write."""
         data = self._read_database()
-        if collection_name not in data:
-            data[collection_name] = []
-        data[collection_name].extend(documents)
-        # One write per insert: the timestamp goes in with the data (#241)
+        for collection_name, documents in collections.items():
+            data.setdefault(collection_name, []).extend(documents)
+        # One write per append: the timestamp goes in with the data (#241)
         self._stamp_last_modified(data)
         self._write_database(data)
 
+    def _write_held(self):
+        """Write the held documents; they stay held if the write fails."""
+        if self._held:
+            self._append(self._held)
+            self._held = {}
+
+    @lock_by_string()
+    def _do_insert_documents(self, collection_name, documents):
+        """Persist many documents in one JSON write, after any held ones."""
+        self._write_held()
+        self._append({collection_name: documents})
+
     @lock_by_string()
     def _do_insert_document(self, collection_name, document):
-        """Persist a single document in the JSON database."""
-        data = self._read_database()
-        if collection_name not in data:
-            data[collection_name] = []
-        data[collection_name].append(document)
-        # One write per insert: the timestamp goes in with the data (#241)
-        self._stamp_last_modified(data)
-        self._write_database(data)
+        """Persist a single document, or hold it for the next batch."""
+        if self.batch_size <= 1:
+            self._append({collection_name: [document]})
+            return
+        if not self._held:
+            self._held_since = time.monotonic()
+        self._held.setdefault(collection_name, []).append(document)
+        if (
+            sum(map(len, self._held.values())) >= self.batch_size
+            or time.monotonic() - self._held_since >= self.flush_after
+        ):
+            self._write_held()
+
+    @lock_by_string()
+    def flush(self):
+        """Write the documents held for the next batch."""
+        self._write_held()
 
     def find_document(self, collection_name, query):
         """Return the first matching document, or None."""
@@ -152,6 +194,7 @@ class JsonDataBase(AbstractDataBase):
 
     def list_documents(self, collection_name):
         """Return all documents in a collection (empty list if missing)."""
+        self.flush()
         file_path = self._get_database_file_path()
         if not os.path.exists(file_path):
             return []
@@ -175,6 +218,7 @@ class JsonDataBase(AbstractDataBase):
 
     def get_last_modified(self):
         """Get the last modified timestamp when scraper last wrote to this database."""
+        self.flush()
         data = self._read_database()
         if "_metadata" in data and "last_modified" in data["_metadata"]:
             # Parse the timestamp if it's a string (from JSON)
