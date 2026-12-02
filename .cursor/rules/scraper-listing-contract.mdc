@@ -1,0 +1,20 @@
+---
+description: What a scraper must list, and how runtime parameters and filters may narrow it
+alwaysApply: true
+---
+
+# Scraper listing contract
+
+- By default a scraper downloads every file the source publishes.
+- The runtime parameters of a scraper may only narrow the search space.
+- Filtering that is not done by the API call excludes entries (`!=`, `not in`) instead of including them (`==`, `in`), so that all cases are listed, including ones nobody foresaw.
+
+```python
+# BAD — a kind of file nobody listed here silently disappears
+if extension in ["xml", "gz"]:
+    yield entry
+
+# GOOD — only what is known to be unwanted is dropped
+if extension not in ["pdf"]:
+    yield entry
+```
