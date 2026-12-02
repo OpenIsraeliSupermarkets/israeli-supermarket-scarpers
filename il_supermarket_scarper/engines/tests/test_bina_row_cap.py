@@ -16,7 +16,6 @@ from il_supermarket_scarper.utils import (
 from il_supermarket_scarper.utils.scraping.state import FilterState
 
 CAP = 4
-TODAY = datetime(2026, 12, 2, 12, 0)
 PREFIXES = {1: "Stores", 2: "Price", 3: "Promo", 4: "PriceFull", 5: "PromoFull"}
 
 
@@ -64,6 +63,10 @@ class _FakeBina(bina.Bina):
             and query["WFileType"] in ("", "0", str(row["type"]))
             and query["WStore"] in ("", str(row["store"]))
         ]
+        # without a date the newest files come first, with one the oldest
+        matching.sort(key=lambda row: row["FileNm"].split("-", 3)[3])
+        if since is None:
+            matching.reverse()
         # the site keeps only the first rows and does not report the rest
         response.text = json.dumps(
             [
@@ -75,7 +78,6 @@ class _FakeBina(bina.Bina):
 
 
 @patch.object(bina, "LISTING_ROW_CAP", CAP)
-@patch.object(bina, "_now", lambda: TODAY)
 class TestBinaRowCap(unittest.IsolatedAsyncioTestCase):
     """The scraper must see files the site cuts off at its row cap."""
 
@@ -101,8 +103,8 @@ class TestBinaRowCap(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(names, self._names(rows))
         self.assertEqual(len(queries), 1)
 
-    async def test_capped_listing_returns_every_recent_file_once(self):
-        """Splitting by date, type and store recovers all files since yesterday."""
+    async def test_capped_listing_returns_every_file_once(self):
+        """Splitting by type and store recovers all files."""
         rows = [
             _row(type_id, store, datetime(2026, 12, day), hour)
             for type_id in PREFIXES
@@ -114,7 +116,30 @@ class TestBinaRowCap(unittest.IsolatedAsyncioTestCase):
         rows += [_row(2, 3, datetime(2026, 12, 2), hour) for hour in (8, 9, 10)]
         names, queries = await self._list(rows, [1, 2, 3])
         self.assertEqual(sorted(names), self._names(rows))
-        self.assertIn("01/12/2026", {query["WDate"] for query in queries})
+        self.assertIn("3", {query["WStore"] for query in queries})
+
+    async def test_history_of_one_type_and_store_is_paged_by_date(self):
+        """Dates move forward until the oldest and newest files are all listed."""
+        rows = [
+            _row(2, 1, datetime(2026, 11, day), hour)
+            for day in range(1, 11)
+            for hour in (8, 9)
+        ]
+        names, _ = await self._list(rows, [1])
+        self.assertEqual(sorted(names), self._names(rows))
+
+    async def test_requested_date_is_not_paged_once_complete(self):
+        """Later days may be cut off when only one day was asked for."""
+        day = datetime(2026, 11, 1)
+        rows = [_row(2, 1, day)]
+        rows += [_row(2, 1, datetime(2026, 11, other)) for other in range(2, 12)]
+        with patch.object(bina.Logger, "warning") as warning:
+            names, queries = await self._list(rows, [1], when_date=day)
+        self.assertEqual(names, self._names(rows[:1]))
+        self.assertEqual({query["WDate"] for query in queries}, {"01/11/2026"})
+        self.assertFalse(
+            any("cannot be narrowed" in str(call) for call in warning.call_args_list)
+        )
 
     async def test_requested_date_is_kept_in_narrower_queries(self):
         """A capped date query is split without moving its date."""
@@ -142,12 +167,12 @@ class TestBinaRowCap(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(queries), 1)
 
     async def test_warns_when_a_query_cannot_be_narrowed(self):
-        """Date, type and store are all set and the response is still full."""
+        """One day of one type and store holds more files than both ends reach."""
         day = datetime(2026, 12, 2)
-        rows = [_row(2, 1, day, hour) for hour in range(8, 14)]
+        rows = [_row(2, 1, day, hour) for hour in range(8, 18)]
         with patch.object(bina.Logger, "warning") as warning:
             names, _ = await self._list(rows, [1])
-        self.assertEqual(len(names), CAP)
+        self.assertEqual(len(names), 2 * CAP)
         self.assertTrue(
             any("cannot be narrowed" in str(call) for call in warning.call_args_list)
         )

@@ -7,15 +7,16 @@ from il_supermarket_scarper.utils import (
     FileTypesFilters,
 )
 from il_supermarket_scarper.utils.core.async_work import stream_as_completed
-from il_supermarket_scarper.utils.scraping.status import _now
 
 from .apsx import Aspx
 
 # MainIO_Hok.aspx never returns more rows than this, and says nothing when it
 # drops the rest.
 LISTING_ROW_CAP = 1000
-# How far back a capped listing without a date is completed.
-RECENT_DAYS = 1
+# The format of the WDate query parameter.
+QUERY_DATE_FORMAT = "%d/%m/%Y"
+# A date older than any file the sites hold, where paging through history starts.
+HISTORY_START = datetime.date(2000, 1, 1)
 # The values of the WFileType query parameter.
 FILE_TYPE_IDS = {
     FileTypesFilters.STORE_FILE.name: 1,
@@ -30,12 +31,11 @@ class Bina(Aspx):
     """scraper for all Bina base site.
 
     A listing response holds at most ``LISTING_ROW_CAP`` rows. A full response
-    is followed by narrower queries: by date, then file type, then store.
-    The site's date filter means "this date or later".
+    is followed by narrower queries: by file type, then store, and for a single
+    type and store by paging through the dates.
 
-    Note! the websites keep months of history. Without ``when_date``, a capped
-    listing is only completed from ``RECENT_DAYS`` days ago; older files are
-    returned only as far as the site's first response reaches.
+    Note! the websites keep months of history, so without ``when_date`` or a
+    ``limit`` every file they hold is listed.
     """
 
     def __init__(
@@ -120,7 +120,7 @@ class Bina(Aspx):
         # posting date
         if when_date and isinstance(when_date, datetime.datetime):
             for chains_url in chains_urls:
-                chains_url["WDate"] = when_date.strftime("%d/%m/%Y")
+                chains_url["WDate"] = when_date.strftime(QUERY_DATE_FORMAT)
 
         return chains_urls
 
@@ -144,7 +144,7 @@ class Bina(Aspx):
                 work_error_prefix="Error listing files from URL",
             ):
                 if is_capped:
-                    capped.append(query)
+                    capped.append((query, self._newest_day(entries)))
                 for entry in entries:
                     listing_hash = entry.listing_hash()
                     if listing_hash not in seen:
@@ -152,9 +152,13 @@ class Bina(Aspx):
                         yield entry
 
             queries = []
-            for query in capped:
+            for query, last_day in capped:
                 try:
-                    queries.extend(await self._narrow_query(query, store_codes))
+                    queries.extend(
+                        await self._narrow_query(
+                            query, last_day, when_date, store_codes
+                        )
+                    )
                 except Exception as error:  # pylint: disable=broad-exception-caught
                     Logger.error(f"Error narrowing listing query {query}: {error}")
                     Logger.error_execption(error)
@@ -175,20 +179,47 @@ class Bina(Aspx):
         entries = [entry async for entry in self.extract_task_from_entry(rows)]
         return query, len(rows) >= LISTING_ROW_CAP, entries
 
-    async def _narrow_query(self, query, store_codes):
-        """Split a capped query into queries that each match fewer files.
+    @staticmethod
+    def _newest_day(entries):
+        """The latest publish date among the entries, if the site gave any."""
+        days = [
+            datetime.datetime.fromisoformat(entry.published_at).date()
+            for entry in entries
+            if entry.published_at
+        ]
+        return max(days, default=None)
 
+    async def _narrow_query(self, query, last_day, when_date, store_codes):
+        """The queries that reach the files a capped query left out.
+
+        ``last_day`` is the newest date in the capped response and
         ``store_codes`` caches the site's store list between calls.
         """
-        if not query["WDate"]:
-            since = _now() - datetime.timedelta(days=RECENT_DAYS)
-            return [{**query, "WDate": since.strftime("%d/%m/%Y")}]
         if query["WFileType"] in ("", 0):  # any type
             return [{**query, "WFileType": i} for i in FILE_TYPE_IDS.values()]
         if not query["WStore"]:
             if not store_codes:
                 store_codes.extend(await self._get_store_codes())
             return [{**query, "WStore": code} for code in store_codes]
+        return self._next_page(query, last_day, when_date)
+
+    def _next_page(self, query, last_day, when_date):
+        """Continue a capped listing of a single file type and store.
+
+        Without a date the site returns the newest files. With one it returns
+        the files from that date on, oldest first, so moving the date forward
+        pages through the history.
+        """
+        if isinstance(when_date, datetime.datetime):
+            # only that day is wanted, and its files come first
+            if last_day and last_day > when_date.date():
+                return []
+        elif not query["WDate"]:
+            return [{**query, "WDate": HISTORY_START.strftime(QUERY_DATE_FORMAT)}]
+        else:
+            since = datetime.datetime.strptime(query["WDate"], QUERY_DATE_FORMAT)
+            if last_day and last_day > since.date():
+                return [{**query, "WDate": last_day.strftime(QUERY_DATE_FORMAT)}]
         Logger.warning(
             f"Listing is still capped at {LISTING_ROW_CAP} rows and cannot "
             f"be narrowed further, files may be missing: {query}"
