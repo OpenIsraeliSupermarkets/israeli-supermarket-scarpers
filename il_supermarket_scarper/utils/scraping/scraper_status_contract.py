@@ -11,6 +11,7 @@ from pydantic_core import core_schema
 
 from il_supermarket_scarper.utils.files.file_types import FileTypesFilters
 from il_supermarket_scarper.utils.files.save_policy import SaveDecision
+from il_supermarket_scarper.utils.scraping.state import is_chain_source
 
 
 FILENAME_REGEX = re.compile(r"^[a-zA-Z0-9._-]+$")
@@ -35,7 +36,7 @@ class FileName(str):
         if not value:
             raise ValueError("Filename cannot be empty")
 
-        value = value.replace("NULL", "")
+        name, value = value, value.replace("NULL", "")
         if "/" in value or "\\" in value:
             raise ValueError("Filename must not contain path separators")
         if not FILENAME_REGEX.match(value):
@@ -43,7 +44,7 @@ class FileName(str):
         if FileTypesFilters.get_type_from_file(value) is None:
             raise ValueError(f"File {value} is not a valid filename")
 
-        return value
+        return name  # unchanged, so "NULL" stays visible
 
 
 # -- Global Status --
@@ -422,6 +423,7 @@ class ScraperStatusOutput(BaseModel):
         - No mixing of entry_id and name-only keys for the same FileNm
         - Any events or verified rows require a started global status
         - If a started ``limit`` is set, downloaded stories must not exceed it
+          (NULL and all-zero names are not counted)
 
         Note: Stories that were only saw/collected but never attempted (e.g., due to limit
         constraints) are not validated, as they were never intended to be downloaded.
@@ -436,7 +438,7 @@ class ScraperStatusOutput(BaseModel):
         downloaded_count = 0
 
         for status in per_file.values():
-            if status["downloaded"]:
+            if status["downloaded"] and is_chain_source(status["file_name"]):
                 downloaded_count += 1
             if (status["saw"] or status["collected"]) and not (
                 status["downloaded"] or status["failed"] or status["verified"]

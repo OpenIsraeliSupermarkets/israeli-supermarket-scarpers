@@ -28,3 +28,11 @@ def test_file_type():
         FileTypesFilters.get_type_from_file("Proasdull7290058108879-339-202409181149")
         is None
     )
+
+
+def test_null_file_keeps_its_type():
+    """asking for a file type must not silently drop NULL files"""
+    assert FileTypesFilters.is_file_from_type(
+        "NULLPromo7291059100008-001-011-20261202-210018.gz",
+        FileTypesFilters.PROMO_FILE.name,
+    )

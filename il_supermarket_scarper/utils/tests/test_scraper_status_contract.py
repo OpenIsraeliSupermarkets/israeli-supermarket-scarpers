@@ -184,6 +184,30 @@ class TestScraperStatusContract(unittest.TestCase):
         )
         self.assertTrue(status.validate_file_status())
 
+    def test_null_and_zero_downloads_do_not_count_toward_limit(self):
+        """NULL and all-zero downloads do not exceed the started limit."""
+        events = [_saw(), _collected(), _downloaded()]
+        for name in (
+            "PriceFull0000000000000-040-202609070001",
+            "PriceFullNULL7290058156016-024-399-20260907-000001",
+        ):
+            story = {"task_id": TASK, "file_name": name}
+            events += [
+                SawStatus(link=LINK, **story),
+                CollectedStatus(link_collected=LINK, **story),
+                DownloadedStatus(
+                    **story,
+                    downloaded_successfully=True,
+                    extracted_successfully=False,
+                ),
+            ]
+        status = ScraperStatusOutput(
+            global_status=[_started(limit=1)],
+            events=events,
+            verified_downloads=[_verified()],
+        )
+        self.assertTrue(status.validate_file_status())
+
     def test_limit_not_exceeded(self):
         """Started limit must not be exceeded by downloaded files."""
         other = "PromoFull7290058156016-024-399-20260907-000001"

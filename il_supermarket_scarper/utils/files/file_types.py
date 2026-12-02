@@ -63,7 +63,6 @@ class FileTypesFilters(Enum):
         """fillter function"""
         return (
             should_contain in file_name.lower()
-            and "null" not in file_name.lower()
             and (
                 should_not_contain is None
                 or should_not_contain not in file_name.lower()

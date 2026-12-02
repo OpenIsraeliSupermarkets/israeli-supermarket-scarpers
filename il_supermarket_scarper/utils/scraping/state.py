@@ -1,3 +1,8 @@
+def is_chain_source(file_name):
+    """Whether the name can tell its chain: it is neither NULL nor all-zero."""
+    return "null" not in file_name.lower() and "0000000000000" not in file_name
+
+
 class FilterState:  # pylint: disable=too-many-instance-attributes
     """Track the state of files as they pass through filters"""
 
@@ -12,3 +17,8 @@ class FilterState:  # pylint: disable=too-many-instance-attributes
         self.unique_seen = set()
         self.file_pass_limit = 0
         self.should_exit = False
+
+    def count_toward_limit(self, file_name):
+        """Count a passing file against the limit, unless NULL or all-zero."""
+        if is_chain_source(file_name):
+            self.file_pass_limit += 1

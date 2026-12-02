@@ -147,7 +147,7 @@ async def _scrape_one(  # pylint: disable=too-many-locals
         Logger.info(
             f"[{chain_name}] Run #{run_count} completed. "
             f"Files found: {collected_now_count}, "
-            f"Total files: {state.file_pass_limit}"
+            f"Counted toward limit: {state.file_pass_limit}"
         )
 
         # Check for shutdown flag again

@@ -206,7 +206,7 @@ class Engine(ABC):  # pylint: disable=too-many-public-methods,too-many-instance-
         Check if a file passes the bad files filter.
 
         Filters out files containing "0000000000000" (zero files) or "NULL"
-        (null files) based on the provided flags.
+        (null files, in any letter case) based on the provided flags.
 
         Args:
             file (tuple[str, str]): File tuple containing (link, name).
@@ -222,7 +222,7 @@ class Engine(ABC):  # pylint: disable=too-many-public-methods,too-many-instance-
         """
         if filter_zero and "0000000000000" in by_function(file):
             return False
-        if filter_null and "NULL" in by_function(file):
+        if filter_null and "null" in by_function(file).lower():
             return False
         return True
 
@@ -333,8 +333,8 @@ class Engine(ABC):  # pylint: disable=too-many-public-methods,too-many-instance-
         Args:
             state (FilterState): State object tracking filter statistics.
             intreable: Async generator yielding file tuples (link, name).
-            limit (int, optional): Maximum number of files to yield.
-                If None, no limit is applied. Defaults to None.
+            limit (int, optional): Maximum number of files to yield; NULL and
+                all-zero names pass uncounted. Defaults to None (no limit).
             files_types (list, optional): File types to include.
                 If None, all types are included. Defaults to None.
             by_function (callable, optional): Function to extract string from file tuple.
@@ -431,7 +431,7 @@ class Engine(ABC):  # pylint: disable=too-many-public-methods,too-many-instance-
                 # Stop consuming; caller should aclose upstream listing gens
                 # so parallel page/branch fetches can cancel.
                 break
-            state.file_pass_limit += 1
+            state.count_toward_limit(by_function(file))
             yield file
 
         # raise error if there was nothing to download.
