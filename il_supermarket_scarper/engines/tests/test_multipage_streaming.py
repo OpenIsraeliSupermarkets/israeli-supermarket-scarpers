@@ -155,9 +155,7 @@ class TestMultiPageStreaming(unittest.IsolatedAsyncioTestCase):
                 page_num = url.rsplit("page=", 1)[-1]
                 fetched_pages.append(page_num)
                 yield FileEntry(
-                    name=f"file-test-{page_num}.xml",  # "test" is the chain ID
-                    url=f"http://x/{page_num}",
-                    size=1,
+                    name=f"file-{page_num}.xml", url=f"http://x/{page_num}", size=1
                 )
 
             scraper.process_links_before_download = fake_process_links

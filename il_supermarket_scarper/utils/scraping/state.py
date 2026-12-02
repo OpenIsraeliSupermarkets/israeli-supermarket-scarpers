@@ -1,6 +1,6 @@
-def is_chain_file(file_name, chain_ids):
-    """Whether the file is named with one of the chain's IDs."""
-    return any(chain_id in file_name for chain_id in chain_ids)
+def is_chain_source(file_name):
+    """Whether the name can tell its chain: it is neither NULL nor all-zero."""
+    return "NULL" not in file_name and "0000000000000" not in file_name
 
 
 class FilterState:  # pylint: disable=too-many-instance-attributes
@@ -18,10 +18,7 @@ class FilterState:  # pylint: disable=too-many-instance-attributes
         self.file_pass_limit = 0
         self.should_exit = False
 
-    def count_toward_limit(self, file_name, chain_ids):
-        """Count a passing file against the limit if it is one of this chain.
-
-        Files carrying another chain ID, or the all-zero one, pass uncounted.
-        """
-        if is_chain_file(file_name, chain_ids):
+    def count_toward_limit(self, file_name):
+        """Count a passing file against the limit, unless NULL or all-zero."""
+        if is_chain_source(file_name):
             self.file_pass_limit += 1

@@ -184,35 +184,29 @@ class TestScraperStatusContract(unittest.TestCase):
         )
         self.assertTrue(status.validate_file_status())
 
-    def test_limit_counts_only_the_chain_files(self):
-        """Zero-ID and other-chain downloads do not exceed the started limit."""
-        others = (
-            "PriceFull0000000000000-040-202609070001",
-            "PriceFull7290055700007-024-399-20260907-000001",
-        )
+    def test_null_and_zero_downloads_do_not_count_toward_limit(self):
+        """NULL and all-zero downloads do not exceed the started limit."""
         events = [_saw(), _collected(), _downloaded()]
-        for name in others:
+        for name in (
+            "PriceFull0000000000000-040-202609070001",
+            "PriceFullNULL7290058156016-024-399-20260907-000001",
+        ):
+            story = {"task_id": TASK, "file_name": name}
             events += [
-                SawStatus(task_id=TASK, file_name=name, link=LINK),
-                CollectedStatus(task_id=TASK, file_name=name, link_collected=LINK),
+                SawStatus(link=LINK, **story),
+                CollectedStatus(link_collected=LINK, **story),
                 DownloadedStatus(
-                    task_id=TASK,
-                    file_name=name,
+                    **story,
                     downloaded_successfully=True,
                     extracted_successfully=False,
                 ),
             ]
-
-        def _status(chain_ids):
-            started = StartedStatus(task_id=TASK, limit=1, chain_ids=chain_ids)
-            return ScraperStatusOutput(
-                global_status=[started],
-                events=events,
-                verified_downloads=[_verified()],
-            )
-
-        self.assertTrue(_status(["7290058156016"]).validate_file_status())
-        self.assertFalse(_status(None).validate_file_status())
+        status = ScraperStatusOutput(
+            global_status=[_started(limit=1)],
+            events=events,
+            verified_downloads=[_verified()],
+        )
+        self.assertTrue(status.validate_file_status())
 
     def test_limit_not_exceeded(self):
         """Started limit must not be exceeded by downloaded files."""
