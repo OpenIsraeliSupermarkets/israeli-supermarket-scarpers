@@ -6,7 +6,20 @@ import multiprocessing
 from abc import ABC, abstractmethod
 from typing import Any, Dict, AsyncGenerator, Optional
 import os
+import tempfile
 from il_supermarket_scarper.utils.core.logger import Logger
+
+
+def _read_umask() -> int:
+    """The process umask. Reading it means setting it, so do it once at import,
+    not from the download threads."""
+    mask = os.umask(0)
+    os.umask(mask)
+    return mask
+
+
+# Mode a plain open() would give a new file.
+_NEW_FILE_MODE = 0o666 & ~_read_umask()
 
 
 def content_sha256(content: bytes) -> str:
@@ -74,6 +87,7 @@ class DiskFileOutput(FileOutput):
         self.storage_path = storage_path
         self.extract_gz = extract_gz
         os.makedirs(storage_path, exist_ok=True)
+        self._remove_partial_writes()
 
     async def save_file(
         self,
@@ -116,10 +130,52 @@ class DiskFileOutput(FileOutput):
         if not os.path.exists(self.storage_path):
             os.makedirs(self.storage_path)
 
+    # A file being written is named ".<name>.part" until it is complete.
+    PARTIAL_PREFIX = "."
+    PARTIAL_SUFFIX = ".part"
+
     def _write_file(self, file_path: str, content: bytes):
-        """Write bytes to file (sync operation for thread)."""
-        with open(file_path, "wb") as f:
-            f.write(content)
+        """Write bytes to ``file_path`` so a kill never leaves a truncated file (#253).
+
+        The bytes go to a ".<name>.part" file in the same folder, which is then
+        renamed onto the target. The rename is atomic, so the target is either
+        missing or complete. The status database records the file only after
+        this returns, so a file cut off by a kill is downloaded again next run.
+        """
+        # Step 1: write everything to a temp file next to the target.
+        directory = os.path.dirname(os.path.abspath(file_path))
+        fd, tmp_path = tempfile.mkstemp(
+            dir=directory,
+            prefix=f"{self.PARTIAL_PREFIX}{os.path.basename(file_path)}.",
+            suffix=self.PARTIAL_SUFFIX,
+        )
+        try:
+            # mkstemp creates the file 0600; keep the mode a plain open() gives.
+            os.chmod(tmp_path, _NEW_FILE_MODE)
+            with os.fdopen(fd, "wb") as f:
+                f.write(content)
+            # Step 2: put it in place in one step.
+            os.replace(tmp_path, file_path)
+        except BaseException:
+            # Step 3: on any error, leave no temp file behind.
+            try:
+                os.remove(tmp_path)
+            except FileNotFoundError:
+                pass
+            raise
+
+    def _remove_partial_writes(self):
+        """Delete ".part" files a killed process left behind (SIGKILL, OOM,
+        power loss skip the cleanup in ``_write_file``)."""
+        for name in os.listdir(self.storage_path):
+            if name.startswith(self.PARTIAL_PREFIX) and name.endswith(
+                self.PARTIAL_SUFFIX
+            ):
+                try:
+                    os.remove(os.path.join(self.storage_path, name))
+                    Logger.info(f"Removed a partial download: {name}")
+                except OSError:
+                    pass
 
     def get_output_location(self) -> str:
         """Return the disk storage path."""

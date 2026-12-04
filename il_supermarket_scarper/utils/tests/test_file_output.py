@@ -634,3 +634,56 @@ class TestBoundedMemoryQueue:
 
 if __name__ == "__main__":
     pytest.main([__file__, "-v"])
+
+
+class TestAtomicDiskWrite:  # pylint: disable=protected-access
+    """A kill during a write never leaves a truncated dump (#253)."""
+
+    def test_failed_write_leaves_no_file_and_no_temp(self, tmp_path, monkeypatch):
+        """A write cut off before the rename leaves nothing in the folder."""
+        output = DiskFileOutput(str(tmp_path), extract_gz=False)
+
+        # The write dies halfway, like a process killed mid-write.
+        def die(*_args, **_kwargs):
+            raise KeyboardInterrupt
+
+        monkeypatch.setattr(os, "replace", die)
+        with pytest.raises(KeyboardInterrupt):
+            output._write_file(str(tmp_path / "Price1.xml"), b"<xml>half")
+
+        assert os.listdir(tmp_path) == []
+
+    def test_existing_file_is_kept_when_a_rewrite_fails(self, tmp_path, monkeypatch):
+        """A failed rewrite keeps the previous complete file."""
+        target = tmp_path / "Price1.xml"
+        target.write_bytes(b"<xml>old</xml>")
+        output = DiskFileOutput(str(tmp_path), extract_gz=False)
+
+        def die(*_args, **_kwargs):
+            raise OSError("disk full")
+
+        monkeypatch.setattr(os, "replace", die)
+        with pytest.raises(OSError):
+            output._write_file(str(target), b"<xml>new</xml>")
+
+        assert target.read_bytes() == b"<xml>old</xml>"
+        assert os.listdir(tmp_path) == ["Price1.xml"]
+
+    def test_written_file_has_the_usual_mode(self, tmp_path):
+        """The temp file's 0600 mode doesn't leak onto the dump."""
+        output = DiskFileOutput(str(tmp_path), extract_gz=False)
+        output._write_file(str(tmp_path / "a.xml"), b"x")
+        plain = tmp_path / "b.xml"
+        with open(plain, "wb") as f:
+            f.write(b"x")
+        assert (tmp_path / "a.xml").stat().st_mode == plain.stat().st_mode
+
+    def test_partial_files_from_a_killed_run_are_removed_at_start(self, tmp_path):
+        """Leftover ".part" files are deleted; complete dumps stay."""
+        # SIGKILL skips the cleanup, so a ".part" file can be left behind.
+        (tmp_path / ".Price1.xml.abc123.part").write_bytes(b"<xml>half")
+        (tmp_path / "Price2.xml").write_bytes(b"<xml>whole</xml>")
+
+        DiskFileOutput(str(tmp_path), extract_gz=False)
+
+        assert os.listdir(tmp_path) == ["Price2.xml"]
