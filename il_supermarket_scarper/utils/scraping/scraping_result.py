@@ -51,6 +51,26 @@ class ScrapingResult:  # pylint: disable=too-many-instance-attributes
         # matched, extract still failed after retries). Not a fetch bug.
         self.source_corrupt = source_corrupt
 
+    @classmethod
+    def not_saved(
+        cls,
+        file_entry: FileEntry,
+        save_decision: Optional[SaveDecision],
+        error: Optional[str],
+    ) -> "ScrapingResult":
+        """The file was fetched but writing it failed (disk full, queue down).
+
+        Reported as a failed download, so it counts as a failure and is
+        downloaded again next run (#253).
+        """
+        return cls(
+            file_entry=file_entry,
+            downloaded=False,
+            save_decision=save_decision,
+            extract_succefully=True,
+            error=error or "file was not saved",
+        )
+
     def __len__(self) -> int:
         """
         Returns 1 if extraction was successful, 0 otherwise.
