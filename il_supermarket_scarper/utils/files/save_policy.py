@@ -112,15 +112,25 @@ class SavePolicy:
         """Lock by name, decide, optionally persist, then record verified.
 
         ``persist`` is awaited with the ``SaveDecision`` when bytes must be
-        written/sent.
+        written/sent. When it returns ``False`` the write failed, and the file
+        is not recorded as verified, so it is downloaded again next run.
         """
         lock = await self._lock_for_name(file_name)
         async with lock:
             save_decision = self.resolve_save_decision(
                 file_name, digest, published_at, force=force
             )
+            persisted = True
             if should_persist(save_decision):
-                await persist(save_decision)
+                persisted = await persist(save_decision)
+            # A failed write is not recorded, so the next run downloads the
+            # file again (#253). Callbacks that return None count as written.
+            if persisted is False:
+                Logger.warning(
+                    f"{file_name} was not written; not recording it, "
+                    "so it is downloaded again next run"
+                )
+                return save_decision
             self.verified.record(
                 file_name,
                 digest,

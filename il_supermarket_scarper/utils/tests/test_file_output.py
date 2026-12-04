@@ -634,3 +634,80 @@ class TestBoundedMemoryQueue:
 
 if __name__ == "__main__":
     pytest.main([__file__, "-v"])
+
+
+class TestFailedWriteIsDownloadedAgain:
+    """A file whose write failed is not recorded as verified (#253)."""
+
+    @staticmethod
+    async def _decide(policy, persist, listing_hash):
+        return await policy.decide_and_persist(
+            "PriceFull7290-001.xml",
+            content_sha256(b"<xml>prices</xml>"),
+            "2026-12-04T08:00:00",
+            persist,
+            listing_hash=listing_hash,
+        )
+
+    def test_failed_write_is_not_recorded(self, tmp_path):
+        """persist returning False leaves no verified row and no listing."""
+
+        async def run_test():
+            verified = VerifiedDownloads(JsonDataBase("fo_failed", str(tmp_path)))
+            policy = SavePolicy(verified)
+
+            async def failed_write(_decision):
+                return False
+
+            decision = await self._decide(policy, failed_write, "lh1")
+
+            assert decision == SaveDecision.CREATED
+            assert verified.known_file("PriceFull7290-001.xml") is None
+            assert not verified.has_verified_listing("lh1")
+
+        asyncio.run(run_test())
+
+    def test_next_run_writes_it_again(self, tmp_path):
+        """After a failed write, the same listing is decided and written again."""
+
+        async def run_test():
+            verified = VerifiedDownloads(JsonDataBase("fo_retry", str(tmp_path)))
+            policy = SavePolicy(verified)
+            writes = []
+
+            async def failed_write(_decision):
+                writes.append("failed")
+                return False
+
+            async def good_write(_decision):
+                writes.append("written")
+                return True
+
+            await self._decide(policy, failed_write, "lh1")
+            decision = await self._decide(policy, good_write, "lh1")
+
+            assert decision == SaveDecision.CREATED
+            assert writes == ["failed", "written"]
+            assert verified.has_verified_listing("lh1")
+
+        asyncio.run(run_test())
+
+    def test_disk_write_error_reports_not_saved(self, tmp_path, monkeypatch):
+        """DiskFileOutput returns saved=False when the write raises."""
+
+        async def run_test():
+            output = DiskFileOutput(str(tmp_path), extract_gz=False)
+
+            def disk_full(*_args, **_kwargs):
+                raise OSError(28, "No space left on device")
+
+            monkeypatch.setattr(output, "_write_file", disk_full)
+            result = await output.save_file(
+                file_link="http://example.com/a.xml",
+                file_name="a.xml",
+                file_content=b"<xml/>",
+            )
+            assert result["saved"] is False
+            assert "No space left" in result["error"]
+
+        asyncio.run(run_test())

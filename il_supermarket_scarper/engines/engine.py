@@ -1,3 +1,4 @@
+# pylint: disable=too-many-lines  # one engine class; #253 pushed it past 1000
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from html import unescape
@@ -867,6 +868,8 @@ class Engine(ABC):  # pylint: disable=too-many-public-methods,too-many-instance-
                 metadata=persist_meta,
                 content_digest=digest,
             )
+            # Tell the save policy whether the bytes really landed (#253).
+            return bool(box["result"].get("saved"))
 
         save_decision = await self.save_policy.decide_and_persist(
             extracted_name,
@@ -877,6 +880,9 @@ class Engine(ABC):  # pylint: disable=too-many-public-methods,too-many-instance-
             entry_id=entry.entry_id,
             force=self.forced.matches(entry),
         )
+        # A failed write is a failed download, retried next run (#253).
+        if box["result"] is not None and not box["result"].get("saved"):
+            return ScrapingResult.not_saved(entry, save_decision, box["result"].get("error"))
         if box["result"] is not None:
             result: Dict[str, Any] = box["result"]
             result["save_decision"] = save_decision
