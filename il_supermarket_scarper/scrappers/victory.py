@@ -75,14 +75,10 @@ class _LaibcatalogApiScraper(ApiWebEngine):
             }
 
     def get_data_from_page(self, req_res):
-        """Parse the getfiles API response"""
-        try:
-            data = req_res.json() if hasattr(req_res, "json") else req_res
-            Logger.debug(f"Retrieved {len(data)} files from API")
-            return data
-        except (AttributeError, TypeError) as e:
-            Logger.error(f"Failed to parse API response: {e}")
-            return []
+        """Parse the getfiles API response (a parse error raises, #268)"""
+        data = req_res.json() if hasattr(req_res, "json") else req_res
+        Logger.debug(f"Retrieved {len(data)} files from API")
+        return data
 
     async def extract_task_from_entry(self, all_trs):
         """Extract download URLs and metadata from API file entries - async generator."""

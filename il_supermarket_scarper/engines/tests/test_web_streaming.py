@@ -9,6 +9,12 @@ from il_supermarket_scarper.engines.web import WebBase
 from il_supermarket_scarper.utils import DiskFileOutput, DumpFolderNames, FileEntry
 
 
+def _file_name(site):
+    """A realistic price file name per fake site, so the listing passes the drift check."""
+    store = {"fast": "001", "slow": "002"}[site]
+    return f"PriceFull7290027600007-{store}-202612080000.xml"
+
+
 class _DummyWeb(WebBase):
     """Minimal WebBase with two listing URLs."""
 
@@ -52,7 +58,7 @@ class TestWebStreaming(unittest.IsolatedAsyncioTestCase):
             async def fake_extract(all_trs):
                 for site in all_trs:
                     yield FileEntry(
-                        name=f"{site}.xml", url=f"http://x/{site}", size=1
+                        name=_file_name(site), url=f"http://x/{site}", size=1
                     )
 
             scraper.extract_task_from_entry = fake_extract
@@ -60,14 +66,14 @@ class TestWebStreaming(unittest.IsolatedAsyncioTestCase):
             gen = scraper.generate_all_files()
             try:
                 first = await asyncio.wait_for(anext(gen), timeout=1)
-                self.assertEqual(first.name, "fast.xml")
+                self.assertEqual(first.name, _file_name("fast"))
                 await asyncio.wait_for(slow_started.wait(), timeout=1)
                 release_slow.set()
                 rest = [entry.name async for entry in gen]
             finally:
                 await gen.aclose()
 
-            self.assertEqual(rest, ["slow.xml"])
+            self.assertEqual(rest, [_file_name("slow")])
 
     async def test_failed_site_does_not_drop_other_site(self):
         """One listing URL error must not hide files already fetched from another."""
@@ -87,7 +93,7 @@ class TestWebStreaming(unittest.IsolatedAsyncioTestCase):
             async def fake_extract(all_trs):
                 for site in all_trs:
                     yield FileEntry(
-                        name=f"{site}.xml", url=f"http://x/{site}", size=1
+                        name=_file_name(site), url=f"http://x/{site}", size=1
                     )
 
             scraper.extract_task_from_entry = fake_extract
@@ -100,4 +106,4 @@ class TestWebStreaming(unittest.IsolatedAsyncioTestCase):
             finally:
                 await gen.aclose()
 
-            self.assertEqual(names, ["fast.xml"])
+            self.assertEqual(names, [_file_name("fast")])

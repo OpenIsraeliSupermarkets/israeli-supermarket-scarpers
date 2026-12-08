@@ -32,6 +32,7 @@ from il_supermarket_scarper.utils.files.gzip_utils import extract_if_compressed
 from il_supermarket_scarper.utils.files.forced_downloads import ForcedDownloads
 from il_supermarket_scarper.utils.files.save_policy import SavePolicy
 from il_supermarket_scarper.utils.files.verified_downloads import VerifiedDownloads
+from .listing_check import DRIFT_MARKER
 
 
 @dataclass(frozen=True)
@@ -134,6 +135,8 @@ class Engine(ABC):  # pylint: disable=too-many-public-methods,too-many-instance-
         self.chain = chain
         self.chain_id = chain_id
         self.max_threads = max_threads
+        # Listing pages whose format no longer fits the chain's protocol (#268)
+        self.listing_drift: list = []
         self.listing_date_format = listing_date_format
         self.listing_date_key = listing_date_key
 
@@ -620,6 +623,7 @@ class Engine(ABC):  # pylint: disable=too-many-public-methods,too-many-instance-
         )
         self.storage_path.make_sure_accassible()
         completed_successfully = True
+        self.listing_drift = []
 
         if state is None:
             state = FilterState()
@@ -649,8 +653,11 @@ class Engine(ABC):  # pylint: disable=too-many-public-methods,too-many-instance-
                     f"{self.chain.value}: requested files not listed on the site "
                     f"this run: {sorted(self.forced.pending)}"
                 )
+            # A drifted listing means files may be missing: not a success (#268)
             self.status.on_scrape_completed(
-                self.get_storage_path(), completed_successfully=completed_successfully
+                self.get_storage_path(),
+                completed_successfully=completed_successfully
+                and not self.listing_drift,
             )
             await self._post_scraping()
 
@@ -744,6 +751,15 @@ class Engine(ABC):  # pylint: disable=too-many-public-methods,too-many-instance-
             work_error_prefix="Error processing download",
         ):
             yield result
+
+    def report_listing_drift(self, error):
+        """Log a listing that no longer fits the chain's protocol (#268).
+
+        The scrape goes on with the other listing pages, but its status ends
+        with completed_successfully=False.
+        """
+        self.listing_drift.append(str(error))
+        Logger.error(f"{DRIFT_MARKER} {self.chain.value}: {error}")
 
     def get_chain_id(self):
         """get the chain id as list"""
