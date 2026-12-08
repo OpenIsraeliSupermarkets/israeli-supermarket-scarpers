@@ -6,7 +6,7 @@ import shutil
 import zipfile
 from dataclasses import dataclass
 from enum import Enum
-from typing import Optional, Tuple
+from typing import Optional, Tuple, Union
 
 from il_supermarket_scarper.utils.core.exceptions import RestartSessionError
 from il_supermarket_scarper.utils.core.logger import Logger
@@ -81,8 +81,8 @@ def is_compressed_content(data: bytes) -> bool:
 
 
 async def extract_if_compressed(
-    file_content: bytes, file_name: str, extract_gz: bool = True
-) -> Tuple[bytes, str, bool, Optional[str]]:
+    file_content: Union[bytes, LargeContent], file_name: str, extract_gz: bool = True
+) -> Tuple[Union[bytes, LargeContent], str, bool, Optional[str]]:
     """Extract compressed content if needed.
 
     Detects compression by content magic bytes (gzip: 0x1f8b, zip: PK)
@@ -95,12 +95,15 @@ async def extract_if_compressed(
         return file_content, file_name, True, None
 
     try:
-        extract = (
-            extract_large_content
-            if isinstance(file_content, LargeContent)
-            else extract_xml_from_gz_in_memory
-        )
-        extracted = await asyncio.to_thread(extract, file_content, file_name)
+        # A big download is on disk: extract it file to file (#260)
+        if isinstance(file_content, LargeContent):
+            extracted = await asyncio.to_thread(
+                extract_large_content, file_content, file_name
+            )
+        else:
+            extracted = await asyncio.to_thread(
+                extract_xml_from_gz_in_memory, file_content, file_name
+            )
         base_name = file_name[:-3] if file_name.endswith(".gz") else file_name
         new_name = os.path.splitext(base_name)[0] + ".xml"
         return extracted, new_name, True, None
