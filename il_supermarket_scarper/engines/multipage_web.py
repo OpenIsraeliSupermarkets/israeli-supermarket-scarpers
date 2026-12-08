@@ -14,6 +14,7 @@ from il_supermarket_scarper.utils import (
 )
 from il_supermarket_scarper.utils.core.async_work import stream_as_completed
 from .web import WebBase
+from .listing_check import ListingFormatError, check_listing
 
 
 class MultiPageWeb(WebBase):
@@ -361,6 +362,24 @@ class MultiPageWeb(WebBase):
             self.collect_files_details_from_page(html)
         )
         Logger.info(f"Page {request}: Found {len(file_links)} files")
+
+        # Step 3 (#268): the listed names must be known file types. A page
+        # whose table no longer matches lists no links: say so loudly.
+        where = f"listing page {request.get('url')}"
+        if not file_links:
+            Logger.warning(f"{where}: the page listed no files")
+        try:
+            check_listing(
+                len(file_links),
+                [
+                    FileEntry(name=name, url=url, size=None)
+                    for url, name in zip(file_links, filenames)
+                ],
+                where,
+            )
+        except ListingFormatError as error:
+            self.report_listing_drift(error)
+            raise
 
         # Create an async generator from the three lists
         async def generate_from_lists():

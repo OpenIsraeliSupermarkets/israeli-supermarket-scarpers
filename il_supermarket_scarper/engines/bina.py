@@ -175,8 +175,9 @@ class Bina(Aspx):
         """Send one listing query; return it, whether it was capped, and its files."""
         query, request_info = query_and_request
         req_res = await self.session_with_cookies_by_chain(**request_info)
-        rows = self.get_data_from_page(req_res)
-        entries = [entry async for entry in self.extract_task_from_entry(rows)]
+        rows, entries = await self.read_listing_page(
+            req_res, f"listing {request_info.get('url')}"
+        )
         return query, len(rows) >= LISTING_ROW_CAP, entries
 
     @staticmethod

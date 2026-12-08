@@ -6,6 +6,7 @@ from il_supermarket_scarper.utils import convert_nl_size_to_bytes, UnitSize
 from il_supermarket_scarper.utils.scraping.state import FilterState
 from il_supermarket_scarper.utils.core.async_work import stream_as_completed
 from .engine import Engine
+from .listing_check import ListingFormatError, check_listing, expect_rows
 
 
 class WebBase(Engine):
@@ -117,13 +118,42 @@ class WebBase(Engine):
         ):
             yield item
 
+    def parse_listing_rows(self, req_res, where):
+        """Step 1 (#268): the page parses, into a list of rows."""
+        try:
+            rows = self.get_data_from_page(req_res)
+        except ListingFormatError:
+            raise
+        except (ValueError, KeyError, IndexError, AttributeError, TypeError) as e:
+            raise ListingFormatError(
+                f"{where}: could not parse the page: {type(e).__name__}: {e}"
+            ) from e
+        return expect_rows(rows, where)
+
+    async def read_listing_page(self, req_res, where):
+        """Parse one listing page and check it still fits the chain (#268).
+
+        Returns (rows, entries). Raises ListingFormatError, after reporting
+        it, when the page no longer fits: it can't be parsed into rows, none
+        of its rows becomes a file, or none of its file names is a known type.
+        """
+        try:
+            # Step 1: the page is a list of rows
+            rows = self.parse_listing_rows(req_res, where)
+            # Step 2 + 3: rows become files with known file-type names
+            entries = [entry async for entry in self.extract_task_from_entry(rows)]
+            check_listing(len(rows), entries, where)
+            return rows, entries
+        except ListingFormatError as error:
+            self.report_listing_drift(error)
+            raise
+
     async def _fetch_files_from_request(self, request_info):
         """Fetch one listing URL and return its FileEntry objects."""
         req_res = await self.session_with_cookies_by_chain(**request_info)
-        current_trs = self.get_data_from_page(req_res)
-        entries = []
-        async for file_entry in self.extract_task_from_entry(current_trs):
-            entries.append(file_entry)
+        _, entries = await self.read_listing_page(
+            req_res, f"listing {request_info.get('url')}"
+        )
         return entries
 
     async def generate_all_files(self, files_types=None, store_id=None, when_date=None):

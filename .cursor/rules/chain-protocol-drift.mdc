@@ -1,0 +1,56 @@
+---
+description: Every web scraper checks each listing step's response has the expected format, so a change on the chain's side fails loudly
+alwaysApply: true
+---
+
+# Chain protocol drift must fail loudly
+
+A chain can change its site at any time. In #266 Meshnat Yosef 1's listing
+changed from a JSON list to `{"data": [...]}`; the scraper read it as "no
+files" and the scrape still "succeeded" for days. A change on the chain's side
+must instead fail the chain, with a log line we can find.
+
+## The rule
+
+Every step that reads the chain's protocol checks the response has the shape
+it expects (`il_supermarket_scarper/engines/listing_check.py`):
+
+1. **The page parses into a list of rows.** `get_data_from_page` raises when
+   the page is not what it expects (wrong JSON shape, missing table, missing
+   key). It never returns `[]` for a page it could not read.
+2. **Rows become files.** Rows on the page but no file read from them is
+   drift. Some rows failing is one warning with a count.
+3. **File names are known file types** (`FileTypesFilters`). No known name at
+   all is drift. Some unknown names is one warning with examples.
+
+On drift, the engine calls `report_listing_drift(error)`: it logs
+`LISTING_FORMAT_DRIFT <chain>: <what was expected, what came>` at ERROR and
+the scrape ends with `completed_successfully=False`.
+
+## How to write a step
+
+```python
+# BAD: a changed format is read as "no files"
+def get_data_from_page(self, req_res):
+    try:
+        return json.loads(req_res.text)
+    except Exception:
+        return []
+
+# GOOD: say what was expected and what came
+def get_data_from_page(self, req_res):
+    data = json.loads(req_res.text)
+    if isinstance(data, dict) and "data" in data:
+        return data["data"]
+    if isinstance(data, list):
+        return data
+    raise ValueError(f"expected a list or {{'data': [...]}}, got {type(data).__name__}")
+```
+
+- Network errors (timeouts, 5xx) are not drift: they keep their own handling
+  (retries, deadlines, circuit breaker; see `scraper-resilience-contract.mdc`).
+- An empty page is allowed (a chain may publish nothing today). Only a page
+  that does not fit the format is drift.
+- A new web engine or scraper runs its listing through `read_listing_page`
+  (or `parse_listing_rows` + `check_listing`) and gets an offline test with a
+  drifted page that asserts `ListingFormatError` and a failed scrape.

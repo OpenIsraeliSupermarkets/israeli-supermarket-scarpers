@@ -6,6 +6,7 @@ from il_supermarket_scarper.utils import FileEntry
 from il_supermarket_scarper.utils.scraping.state import FilterState
 from il_supermarket_scarper.utils.core.async_work import stream_as_completed
 from .web import WebBase
+from .listing_check import ListingFormatError, check_listing
 
 
 class ApiWebEngine(WebBase):
@@ -53,28 +54,27 @@ class ApiWebEngine(WebBase):
         yield
 
     def get_data_from_page(self, req_res):
-        """Parse API response - to be overridden by subclasses"""
-        try:
-            return (
-                req_res.json() if hasattr(req_res, "json") else json.loads(req_res.text)
-            )
-        except (json.JSONDecodeError, AttributeError) as e:
-            Logger.error(f"Failed to parse API response: {e}")
-            return []
+        """Parse API response - to be overridden by subclasses.
+
+        A body that isn't JSON raises (#268): it used to become ``[]``.
+        """
+        return req_res.json() if hasattr(req_res, "json") else json.loads(req_res.text)
 
     def _fetch_entries_for_request(self, request_info):
-        """Sync fetch of one listing endpoint (run in a worker thread)."""
+        """Sync fetch of one listing endpoint (run in a worker thread).
+
+        A network failure is logged and lists nothing, as before. A response
+        that no longer fits the protocol raises ListingFormatError (#268).
+        """
         try:
             timeout = request_info.get("timeout", 30)
             response = self.session.get(request_info["url"], timeout=timeout)
             response.raise_for_status()
-            page_data = self.get_data_from_page(response)
-            if isinstance(page_data, list):
-                return page_data
-            return [page_data]
         except Exception as e:  # pylint: disable=broad-exception-caught
             Logger.error(f"Failed to get data from {request_info['url']}: {e}")
             return []
+        # Step 1: the response is a list of rows
+        return self.parse_listing_rows(response, f"listing {request_info['url']}")
 
     def _filter_streamed_entries(self, entries, files_types):
         """Apply optional type filter to one listing batch."""
@@ -106,14 +106,20 @@ class ApiWebEngine(WebBase):
             files_types=files_types, store_id=store_id, when_date=when_date
         )
         async def fetch_files(request_info):
-            raw = await asyncio.to_thread(
-                self._fetch_entries_for_request, request_info
-            )
-            entries = self._filter_streamed_entries(raw, files_types)
-            extracted = []
-            async for file_entry in self.extract_task_from_entry(entries):
-                extracted.append(file_entry)
-            return extracted
+            where = f"listing {request_info.get('url')}"
+            try:
+                raw = await asyncio.to_thread(
+                    self._fetch_entries_for_request, request_info
+                )
+                entries = self._filter_streamed_entries(raw, files_types)
+                extracted = []
+                async for file_entry in self.extract_task_from_entry(entries):
+                    extracted.append(file_entry)
+                # Step 2 + 3: rows become files with known file-type names
+                return list(check_listing(len(entries), extracted, where))
+            except ListingFormatError as error:
+                self.report_listing_drift(error)
+                raise
 
         async for file_entry in stream_as_completed(
             requests_to_make,
