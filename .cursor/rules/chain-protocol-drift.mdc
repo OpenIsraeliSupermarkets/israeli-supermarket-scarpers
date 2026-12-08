@@ -48,7 +48,7 @@ def get_data_from_page(self, req_res):
 ```
 
 - Network errors (timeouts, 5xx) are not drift: they keep their own handling
-  (retries, deadlines, circuit breaker; see the resilience contract, #257).
+  (retries, deadlines, circuit breaker; see `scraper-resilience-contract.mdc`).
 - An empty page is allowed (a chain may publish nothing today). Only a page
   that does not fit the format is drift.
 - A new web engine or scraper runs its listing through `read_listing_page`
