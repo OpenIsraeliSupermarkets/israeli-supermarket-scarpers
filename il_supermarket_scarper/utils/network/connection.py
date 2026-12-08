@@ -33,6 +33,13 @@ from il_supermarket_scarper.utils.core.logger import Logger
 from il_supermarket_scarper.utils.files.file_entry import FileEntry
 from il_supermarket_scarper.utils.core.retry import retry
 from il_supermarket_scarper.utils.files.file_cache import file_cache
+from .download_budget import (
+    DownloadBudget,
+    deadline_error,
+    deadline_watchdog,
+    download_deadline_seconds,
+    shutdown_response,
+)
 from .lock_utils import lock_manager
 
 
@@ -623,9 +630,12 @@ def get_from_webpage(cached_page, extraction_type):
     return content
 
 
-def url_retrieve_to_memory(url, timeout=30, chunk_size=8192):
-    """Download URL content directly to memory (BytesIO)."""
+def url_retrieve_to_memory(url, timeout=30, chunk_size=8192, deadline_seconds=None):
+    """Download URL content to memory. ``timeout`` bounds each read and
+    ``deadline_seconds`` the whole body, so a trickle is cut off (#256)."""
     url = unescape(url)
+    if deadline_seconds is None:
+        deadline_seconds = download_deadline_seconds()
     headers = get_random_user_agent()
     # Keep gzip bytes intact; requests would otherwise decode Content-Encoding.
     headers["Accept-Encoding"] = None
@@ -636,9 +646,19 @@ def url_retrieve_to_memory(url, timeout=30, chunk_size=8192):
         size = int(_request.headers.get("Content-Length", "-1"))
         read = 0
         file_buffer = io.BytesIO()
-        for chunk in _request.iter_content(chunk_size=chunk_size):
-            read += len(chunk)
-            file_buffer.write(chunk)
+        with deadline_watchdog(
+            deadline_seconds, lambda: shutdown_response(_request)
+        ) as cut_off:
+            try:
+                for chunk in _request.iter_content(chunk_size=chunk_size):
+                    read += len(chunk)
+                    file_buffer.write(chunk)
+            except Exception as error:  # pylint: disable=broad-exception-caught
+                if not cut_off.is_set():
+                    raise
+                raise deadline_error(url, deadline_seconds, read, size) from error
+            if cut_off.is_set():
+                raise deadline_error(url, deadline_seconds, read, size)
 
     if size >= 0 and read < size:
         msg = f"retrieval incomplete: got only {read:d} out of {size:d} bytes"
@@ -808,25 +828,46 @@ def _open_ftp_tls(ftp_host, ftp_username, ftp_password, timeout):
 
 
 def _sync_ftp_download_to_memory(
-    ftp_host, ftp_username, ftp_password, ftp_path, file_name, ftp_timeout
-):
+    ftp_host,
+    ftp_username,
+    ftp_password,
+    ftp_path,
+    file_name,
+    ftp_timeout,
+    deadline_seconds=None,
+):  # pylint: disable=too-many-arguments,too-many-positional-arguments
     """Synchronous FTP download using FTP_TLS to BytesIO.
 
-    When the server reports a SIZE, the downloaded byte count must match;
-    otherwise raise so the caller retries (truncated transfer).
+    A reported SIZE must match the bytes received (else raise, so the caller
+    retries). ``ftp_timeout`` bounds each read and ``deadline_seconds`` the
+    whole transfer, checked on every block (#256). Always closes the link.
     """
+    if deadline_seconds is None:
+        deadline_seconds = download_deadline_seconds()
+    deadline = time.monotonic() + deadline_seconds
     socket.setdefaulttimeout(ftp_timeout)
     file_buffer = io.BytesIO()
-    ftp = _open_ftp_tls(ftp_host, ftp_username, ftp_password, ftp_timeout)
-    ftp.cwd(ftp_path)
     expected_size = None
+
+    def write_block(block):
+        file_buffer.write(block)
+        if time.monotonic() > deadline:
+            raise deadline_error(
+                file_name, deadline_seconds, file_buffer.tell(), expected_size
+            )
+
+    ftp = _open_ftp_tls(ftp_host, ftp_username, ftp_password, ftp_timeout)
     try:
-        ftp.voidcmd("TYPE I")
-        expected_size = ftp.size(file_name)
-    except error_perm:
-        expected_size = None
-    ftp.retrbinary("RETR " + file_name, file_buffer.write)
-    ftp.quit()
+        ftp.cwd(ftp_path)
+        try:
+            ftp.voidcmd("TYPE I")
+            expected_size = ftp.size(file_name)
+        except error_perm:
+            expected_size = None
+        ftp.retrbinary("RETR " + file_name, write_block)
+        ftp.quit()
+    finally:
+        ftp.close()
     data = file_buffer.getvalue()
     if expected_size is not None and len(data) != expected_size:
         raise ValueError(
@@ -853,9 +894,12 @@ async def fetch_file_from_ftp_to_memory(  # pylint: disable=too-many-locals
     _timeout = timeout
     backoff_timeout = 5
     max_timeout = 300  # Cap FTP timeout at 5 minutes
+    # All attempts and waits together stay inside one total budget (#256).
+    budget = DownloadBudget(file_name)
 
     while _tries:
         try:
+            attempt_seconds = budget.attempt_seconds()
             file_content = await asyncio.to_thread(
                 _sync_ftp_download_to_memory,
                 ftp_host,
@@ -863,7 +907,9 @@ async def fetch_file_from_ftp_to_memory(  # pylint: disable=too-many-locals
                 ftp_password,
                 ftp_path,
                 file_name,
-                _timeout,
+                # A single read may not outlast the attempt either.
+                max(1, min(_timeout, attempt_seconds)),
+                attempt_seconds,
             )
             return file_content
         except ftp_exceptions as error:
@@ -897,6 +943,9 @@ async def fetch_file_from_ftp_to_memory(  # pylint: disable=too-many-locals
 
             if is_final_attempt:
                 raise
+            if budget.remaining() <= _delay:
+                # The wait alone would use up what's left: give up now.
+                raise budget.exceeded(error) from error
 
             await asyncio.sleep(_delay)
             _delay = min(_delay * backoff, max_delay)
@@ -905,20 +954,36 @@ async def fetch_file_from_ftp_to_memory(  # pylint: disable=too-many-locals
     raise ValueError("shouldn't be called!")
 
 
-async def wget_file_to_memory(file_link, timeout=30):
-    """Download file to memory using wget (fallback when requests fails)."""
+async def wget_file_to_memory(file_link, timeout=30, deadline_seconds=None):
+    """Download a file to memory with wget (fallback when requests fails).
+    ``deadline_seconds`` bounds the whole run, retries included (#256)."""
     file_link = unescape(file_link)
     if not shutil.which("wget"):
         raise FileNotFoundError("wget is not installed")
+    if deadline_seconds is None:
+        deadline_seconds = download_deadline_seconds()
 
     Logger.debug(f"trying to download file {file_link} to memory (wget fallback).")
 
-    process = await asyncio.create_subprocess_shell(
-        f"wget --timeout={timeout} --output-document=- '{file_link}'",
+    # exec, not a shell: killing the process must kill wget itself.
+    process = await asyncio.create_subprocess_exec(
+        "wget",
+        f"--timeout={timeout}",
+        "--output-document=-",
+        file_link,
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.PIPE,
     )
-    std_out, std_err = await process.communicate()
+    try:
+        std_out, std_err = await asyncio.wait_for(
+            process.communicate(), timeout=deadline_seconds
+        )
+    except asyncio.TimeoutError as error:
+        raise deadline_error(f"{file_link} (wget)", deadline_seconds, 0) from error
+    finally:
+        if process.returncode is None:
+            process.kill()
+            await process.wait()
 
     std_err_text = std_err.decode("utf-8", errors="ignore")
     Logger.debug(f"Wget stderr {std_err_text}")

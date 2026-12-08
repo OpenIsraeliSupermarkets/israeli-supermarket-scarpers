@@ -57,15 +57,15 @@ def test_wget_missing_does_not_shell_out():
         with patch(
             "il_supermarket_scarper.utils.network.connection.shutil.which", return_value=None
         ), patch(
-            "il_supermarket_scarper.utils.network.connection.asyncio.create_subprocess_shell"
-        ) as subprocess_shell:
+            "il_supermarket_scarper.utils.network.connection.asyncio.create_subprocess_exec"
+        ) as subprocess_exec:
             try:
                 await wget_file_to_memory("https://example.com/file.gz")
             except FileNotFoundError as exc:
                 assert "wget is not installed" in str(exc)
             else:
                 raise AssertionError("expected FileNotFoundError")
-            subprocess_shell.assert_not_called()
+            subprocess_exec.assert_not_called()
 
     asyncio.run(run())
 

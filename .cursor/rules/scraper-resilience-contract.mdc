@@ -15,8 +15,8 @@ them. The fix PR removes its mark.
 | # | Characteristic | Status |
 |---|---|---|
 | 1 | Each read has a timeout. | done (30 s) |
-| 2 | Each file has a whole-download deadline, so a trickle ends. | open: #256 |
-| 3 | Retries for one file are capped in **total time**, not only in count. | open: #256 |
+| 2 | Each file has a whole-download deadline, so a trickle ends. | done (#256) |
+| 3 | Retries for one file are capped in **total time**, not only in count. | done (#256) |
 | 4 | An error a retry can't fix (HTTP 404/403/410, FTP 550) fails on the first attempt, with no fallback retry. | FTP 550 done (#215); HTTP open: #259 |
 | 5 | Each chain has a time budget. | open: #258 |
 | 6 | A circuit breaker per host: after N stalls or failures the chain stops and is recorded as failed, and the other chains continue. | open: #258 |

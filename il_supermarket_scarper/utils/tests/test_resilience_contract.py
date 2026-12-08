@@ -41,8 +41,7 @@ from il_supermarket_scarper.utils.network.connection import (
 CONN = "il_supermarket_scarper.utils.network.connection"
 
 # ------------------------------------------------------------------ budgets
-# Settings the contract asks for (#256). Today's code ignores them; the
-# rows that depend on them are the xfail ones below.
+# The download budgets from #256, kept small so the test is quick.
 READ_TIMEOUT_SECONDS = 1
 DOWNLOAD_DEADLINE_SECONDS = 3
 DOWNLOAD_TOTAL_SECONDS = 10
@@ -52,21 +51,12 @@ GUARD_SECONDS = DOWNLOAD_TOTAL_SECONDS + 5
 MEMORY_BOUND_BYTES = 16 * 1024 * 1024
 
 # --------------------------------------------------------------- known gaps
-NO_WHOLE_FILE_DEADLINE = "#256: no whole-file deadline, a trickling transfer never ends"
-NO_TOTAL_RETRY_CAP = "#256: retries are capped in count, not in total time"
 RETRIES_PERMANENT_ERROR = (
     "#259: a permanent HTTP error is asked for again through the wget fallback"
 )
 WHOLE_FILE_IN_MEMORY = "#260: the whole file is held in memory"
 
 KNOWN_GAPS = {
-    ("http", "trickle"): NO_WHOLE_FILE_DEADLINE,
-    ("ftp", "trickle"): NO_WHOLE_FILE_DEADLINE,
-    ("http", "stall"): NO_TOTAL_RETRY_CAP,
-    ("http", "reset"): NO_TOTAL_RETRY_CAP,
-    ("ftp", "stall"): NO_TOTAL_RETRY_CAP,
-    ("ftp", "reset"): NO_TOTAL_RETRY_CAP,
-    ("ftp", "transient"): NO_TOTAL_RETRY_CAP,
     ("http", "missing"): RETRIES_PERMANENT_ERROR,
     ("http", "forbidden"): RETRIES_PERMANENT_ERROR,
     ("http", "huge"): WHOLE_FILE_IN_MEMORY,
