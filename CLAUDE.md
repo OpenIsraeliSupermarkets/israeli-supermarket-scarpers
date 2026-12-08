@@ -3,3 +3,4 @@
 @.cursor/rules/scraper-listing-contract.mdc
 @.cursor/rules/apply-limit-after-filters.mdc
 @.cursor/rules/keep-historical-chain-ids.mdc
+@.cursor/rules/scraper-resilience-contract.mdc
