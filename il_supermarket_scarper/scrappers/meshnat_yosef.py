@@ -22,9 +22,33 @@ class MeshnatYosef1(WebBase):
         )
 
     def get_data_from_page(self, req_res):
-        """get the file list from a page"""
+        """The listing's file entries.
+
+        The worker used to answer a bare JSON list; since 2026-12-05 it wraps
+        it as ``{"data": [...]}`` (#266). Both are accepted. Any other shape
+        raises, so a change on their side fails loudly instead of silently
+        listing nothing.
+        """
         response = json.loads(req_res.text)
-        return response
+
+        # Today's shape: {"data": [...]}
+        if isinstance(response, dict) and isinstance(response.get("data"), list):
+            return response["data"]
+
+        # The older shape: a bare list
+        if isinstance(response, list):
+            return response
+
+        # Anything else: the listing protocol changed again
+        shape = (
+            f"object with keys {sorted(response)}"
+            if isinstance(response, dict)
+            else type(response).__name__
+        )
+        raise ValueError(
+            f"Meshnat Yosef 1 listing has an unexpected shape: {shape} "
+            f"(expected a list, or an object with a 'data' list)"
+        )
 
     def get_file_size_from_entry(self, entry):
         """
