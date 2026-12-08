@@ -40,6 +40,7 @@ from .download_budget import (
     download_deadline_seconds,
     shutdown_response,
 )
+from .http_errors import PERMANENT_SESSION_STATUSES, PermanentHttpError
 from .lock_utils import lock_manager
 
 
@@ -361,10 +362,10 @@ def session_with_cookies(
             f"On Session, got status code: {response_content.status_code}"
             f", body is {response_content.text} "
         )
-        raise ConnectionError(
-            f"Response for {url}, returned with status"
-            f" {response_content.status_code}"
-        )
+        message = f"Response for {url}, returned with status {response_content.status_code}"
+        if response_content.status_code in PERMANENT_SESSION_STATUSES:
+            raise PermanentHttpError(message, response_content.status_code)  # #259
+        raise ConnectionError(message)
 
     if chain_cookie_name:
         cookie_lock = lock_manager.get_lock(chain_cookie_name)
