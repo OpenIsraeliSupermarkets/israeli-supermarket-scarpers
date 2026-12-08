@@ -26,6 +26,9 @@ from il_supermarket_scarper.utils import (
     content_sha256,
 )
 from il_supermarket_scarper.utils.scraping.state import FilterState
+from il_supermarket_scarper.utils.network.http_errors import (
+    is_permanent_download_error,
+)
 from il_supermarket_scarper.utils.network.download_budget import (
     DownloadBudget,
     DownloadDeadlineExceeded,
@@ -839,6 +842,8 @@ class Engine(ABC):  # pylint: disable=too-many-public-methods,too-many-instance-
             )
         except Exception as e:  # pylint: disable=broad-except
             Logger.warning(f"Error downloading {file_link}: {e}")
+            if is_permanent_download_error(e):
+                raise  # wget would get the same answer (#259)
             if not shutil.which("wget"):
                 raise
             if budget.spent():

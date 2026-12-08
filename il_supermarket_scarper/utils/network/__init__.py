@@ -12,6 +12,7 @@ from .connection import (
     get_from_latast_webpage,
     get_from_webpage,
 )
+from .http_errors import PermanentHttpError, is_permanent_download_error
 from .lock_utils import LockManager, lock_manager, lock_by_string
 
 __all__ = [
@@ -27,6 +28,8 @@ __all__ = [
     "async_url_connection_retry",
     "get_from_latast_webpage",
     "get_from_webpage",
+    "PermanentHttpError",
+    "is_permanent_download_error",
     "LockManager",
     "lock_manager",
     "lock_by_string",

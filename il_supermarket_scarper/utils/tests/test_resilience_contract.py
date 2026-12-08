@@ -51,14 +51,9 @@ GUARD_SECONDS = DOWNLOAD_TOTAL_SECONDS + 5
 MEMORY_BOUND_BYTES = 16 * 1024 * 1024
 
 # --------------------------------------------------------------- known gaps
-RETRIES_PERMANENT_ERROR = (
-    "#259: a permanent HTTP error is asked for again through the wget fallback"
-)
 WHOLE_FILE_IN_MEMORY = "#260: the whole file is held in memory"
 
 KNOWN_GAPS = {
-    ("http", "missing"): RETRIES_PERMANENT_ERROR,
-    ("http", "forbidden"): RETRIES_PERMANENT_ERROR,
     ("http", "huge"): WHOLE_FILE_IN_MEMORY,
     ("ftp", "huge"): WHOLE_FILE_IN_MEMORY,
 }
