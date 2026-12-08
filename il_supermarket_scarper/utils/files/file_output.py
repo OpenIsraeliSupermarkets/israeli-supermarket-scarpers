@@ -1,17 +1,15 @@
 """Abstract file output interface for saving scraped files."""
 
 import asyncio
-import hashlib
 import multiprocessing
 from abc import ABC, abstractmethod
 from typing import Any, Dict, AsyncGenerator, Optional
 import os
 from il_supermarket_scarper.utils.core.logger import Logger
-
-
-def content_sha256(content: bytes) -> str:
-    """Hex digest of file bytes."""
-    return hashlib.sha256(content).hexdigest()
+from il_supermarket_scarper.utils.files.large_content import (  # pylint: disable=unused-import
+    LargeContent,
+    content_sha256,
+)
 
 
 class FileOutput(ABC):
@@ -116,10 +114,16 @@ class DiskFileOutput(FileOutput):
         if not os.path.exists(self.storage_path):
             os.makedirs(self.storage_path)
 
-    def _write_file(self, file_path: str, content: bytes):
-        """Write bytes to file (sync operation for thread)."""
+    def _write_file(self, file_path: str, content):
+        """Write the content to a file (sync operation for thread).
+
+        A LargeContent is copied in chunks, never read into memory (#260).
+        """
         with open(file_path, "wb") as f:
-            f.write(content)
+            if isinstance(content, LargeContent):
+                content.copy_to(f)
+            else:
+                f.write(content)
 
     def get_output_location(self) -> str:
         """Return the disk storage path."""
@@ -169,6 +173,9 @@ class QueueFileOutput(FileOutput):
         digest: Optional[str] = content_digest or content_sha256(file_content)
 
         try:
+            if isinstance(file_content, LargeContent):
+                # A queue message carries the bytes, so this one can't stream.
+                file_content = file_content.read_bytes()
             message = {
                 "file_name": file_name,
                 "file_link": file_link,

@@ -55,9 +55,9 @@ def test_wget_missing_does_not_shell_out():
 
     async def run():
         with patch(
-            "il_supermarket_scarper.utils.network.connection.shutil.which", return_value=None
+            "il_supermarket_scarper.utils.network.wget.shutil.which", return_value=None
         ), patch(
-            "il_supermarket_scarper.utils.network.connection.asyncio.create_subprocess_exec"
+            "il_supermarket_scarper.utils.network.wget.asyncio.create_subprocess_exec"
         ) as subprocess_exec:
             try:
                 await wget_file_to_memory("https://example.com/file.gz")

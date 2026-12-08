@@ -10,6 +10,12 @@ from typing import Optional, Tuple
 
 from il_supermarket_scarper.utils.core.exceptions import RestartSessionError
 from il_supermarket_scarper.utils.core.logger import Logger
+from il_supermarket_scarper.utils.files.large_content import (
+    CHUNK_BYTES,
+    LargeContent,
+    Spool,
+    content_head,
+)
 
 GZIP_MAGIC_BYTES = b"\x1f\x8b"
 ZIP_MAGIC_BYTES = b"PK"
@@ -85,13 +91,16 @@ async def extract_if_compressed(
     Returns:
         (content, filename, extraction_success, error)
     """
-    if not extract_gz or not is_compressed_content(file_content):
+    if not extract_gz or not is_compressed_content(content_head(file_content, 2)):
         return file_content, file_name, True, None
 
     try:
-        extracted = await asyncio.to_thread(
-            extract_xml_from_gz_in_memory, file_content, file_name
+        extract = (
+            extract_large_content
+            if isinstance(file_content, LargeContent)
+            else extract_xml_from_gz_in_memory
         )
+        extracted = await asyncio.to_thread(extract, file_content, file_name)
         base_name = file_name[:-3] if file_name.endswith(".gz") else file_name
         new_name = os.path.splitext(base_name)[0] + ".xml"
         return extracted, new_name, True, None
@@ -174,8 +183,58 @@ def extract_xml_from_gz_in_memory(source_file, file_name):
     return output_buffer.getvalue()
 
 
+def extract_large_content(source: LargeContent, file_name):
+    """Extract a gz/zip LargeContent in chunks, never whole in memory (#260).
+
+    Fails the same way as extract_xml_from_gz_in_memory: a ValueError naming
+    the gzip status (truncated / crc_mismatch / not_gzip), or
+    report_failed_zip for a zip.
+    """
+    source_file = source.open()
+    magic_bytes = source_file.read(2)
+    source_file.seek(0)
+    spool = Spool()
+    try:
+        if magic_bytes == GZIP_MAGIC_BYTES:
+            _gunzip_into(source_file, spool, file_name, len(source))
+        elif magic_bytes == ZIP_MAGIC_BYTES:
+            try:
+                with zipfile.ZipFile(source_file) as the_zip:
+                    with the_zip.open(the_zip.infolist()[0]) as the_file:
+                        for chunk in iter(lambda: the_file.read(CHUNK_BYTES), b""):
+                            spool.write(chunk)
+            except Exception as exception:  # pylint: disable=broad-except
+                report_failed_zip(exception, source_file, file_name)
+        else:
+            raise ValueError(
+                f"Unknown compression format. Magic bytes: {magic_bytes.hex()}"
+            )
+    except BaseException:
+        spool.discard()
+        raise
+    return spool.result()
+
+
+def _gunzip_into(source_file, spool, file_name, source_size):
+    """Decompress a gzip stream into ``spool``, classifying failures."""
+    try:
+        with gzip.GzipFile(fileobj=source_file) as the_gzip:
+            for chunk in iter(lambda: the_gzip.read(CHUNK_BYTES), b""):
+                spool.write(chunk)
+        return
+    except EOFError as exc:
+        integrity = GzipIntegrity(status=GzipStatus.TRUNCATED, detail=str(exc))
+    except (gzip.BadGzipFile, OSError) as exc:
+        integrity = _classify_gzip_error(str(exc))
+    raise ValueError(
+        f"gzip {integrity.status.value}: {file_name}: {integrity.detail} "
+        f"(buffer size: {source_size} bytes)"
+    )
+
+
 def report_failed_zip(exception, source_buffer, file_name):
     """Report a file wasn't able to be extracted"""
+    size = source_buffer.seek(0, io.SEEK_END)
     try:
         source_buffer.seek(0)
         content = source_buffer.read(1024).decode("utf-8")  # Read first 1KB
@@ -185,12 +244,12 @@ def report_failed_zip(exception, source_buffer, file_name):
 
         raise ValueError(
             f"Error extracting file: {file_name} with error: {str(exception)}, "
-            f"buffer size: {source_buffer.getbuffer().nbytes} bytes, "
+            f"buffer size: {size} bytes, "
             f"trimed_file_contant: {content[:100]}"
         )
     except UnicodeDecodeError as exc:
         raise ValueError(
             f"Error extracting file: {file_name} with error: {str(exception)}, "
-            f"buffer size: {source_buffer.getbuffer().nbytes} bytes, "
+            f"buffer size: {size} bytes, "
             f"can't decode content"
         ) from exc
