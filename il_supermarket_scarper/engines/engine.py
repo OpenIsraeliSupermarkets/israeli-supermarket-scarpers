@@ -26,6 +26,10 @@ from il_supermarket_scarper.utils import (
     content_sha256,
 )
 from il_supermarket_scarper.utils.scraping.state import FilterState
+from il_supermarket_scarper.utils.network.download_budget import (
+    DownloadBudget,
+    DownloadDeadlineExceeded,
+)
 from il_supermarket_scarper.utils.databases import AbstractDataBase
 from il_supermarket_scarper.utils.core.async_work import run_in_daemon_thread, stream_as_completed
 from il_supermarket_scarper.utils.files.gzip_utils import extract_if_compressed
@@ -802,15 +806,36 @@ class Engine(ABC):  # pylint: disable=too-many-public-methods,too-many-instance-
         return await wget_file_to_memory(file_link, timeout)
 
     async def _download_file_content(self, file_link, timeout=30):
-        """Download file bytes; fall back to wget if requests fails."""
+        """Download file bytes; fall back to wget if requests fails.
+
+        Both tries together stay inside one total budget
+        (SCRAPER_DOWNLOAD_TOTAL_SECONDS, #256): requests gets one attempt
+        deadline, and wget gets what is left.
+        """
         file_link = unescape(file_link)
+        budget = DownloadBudget(file_link)
         try:
-            return await self.retrieve_file_to_memory(file_link, timeout=timeout)
+            return await asyncio.wait_for(
+                self.retrieve_file_to_memory(file_link, timeout=timeout),
+                # Backstop only: url_retrieve_to_memory cuts the body off
+                # itself; this also bounds e.g. Bina's URL lookup.
+                timeout=budget.remaining(),
+            )
         except Exception as e:  # pylint: disable=broad-except
             Logger.warning(f"Error downloading {file_link}: {e}")
             if not shutil.which("wget"):
                 raise
-            return await self._wget_file_to_memory(file_link, timeout)
+            if budget.spent():
+                raise budget.exceeded(e) from e
+            try:
+                return await asyncio.wait_for(
+                    self._wget_file_to_memory(file_link, timeout),
+                    timeout=budget.remaining(),
+                )
+            except asyncio.TimeoutError as error:
+                if isinstance(error, DownloadDeadlineExceeded):
+                    raise  # wget's own deadline, already explained
+                raise budget.exceeded(e) from error
 
     async def _finalize_extracted_content(  # pylint: disable=too-many-locals
         self,

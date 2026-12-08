@@ -210,6 +210,8 @@ The following environment variables can be used to configure the scraper:
 - `LIMIT`: Maximum number of files to download (optional, no limit if not specified). Files with `NULL` or `0000000000000` in their name are downloaded too but not counted.
 - `NUMBER_OF_PROCESSES`: Number of parallel processes to use (default: 5).
 - `TODAY`: Date to download data from, in format "YYYY-MM-DD HH:MM" (e.g., "2024-10-23 14:35").
+- `SCRAPER_DOWNLOAD_DEADLINE_SECONDS`: Time limit for one attempt at downloading one file (default: `1200`, 20 min). Each read also has its own 30 s timeout; this one ends transfers that keep trickling bytes. Applies to FTP, HTTP and the wget fallback.
+- `SCRAPER_DOWNLOAD_TOTAL_SECONDS`: Time limit for all attempts at one file, retry waits and the wget fallback included (default: `2400`, 40 min). When it runs out the file is recorded as failed and the scrape moves on.
 
 ### Output Configuration
 - `OUTPUT_MODE`: Where to save scraped files (default: "disk")
