@@ -1,0 +1,55 @@
+---
+description: How every scraper engine must behave when a server stalls, trickles, errors or sends a huge file
+alwaysApply: true
+---
+
+# Scraper resilience contract
+
+A chain's server misbehaving must never hang or sink the whole scrape. Every
+engine, and every download path an engine uses, has these characteristics.
+`il_supermarket_scarper/utils/tests/test_resilience_contract.py` checks them
+against the misbehaving servers in `utils/tests/fake_servers.py`. Rows for
+gaps that are still open are strict `xfail`, linked to the issue that closes
+them. The fix PR removes its mark.
+
+| # | Characteristic | Status |
+|---|---|---|
+| 1 | Each read has a timeout. | done (30 s) |
+| 2 | Each file has a whole-download deadline, so a trickle ends. | open: #256 |
+| 3 | Retries for one file are capped in **total time**, not only in count. | open: #256 |
+| 4 | An error a retry can't fix (HTTP 404/403/410, FTP 550) fails on the first attempt, with no fallback retry. | FTP 550 done (#215); HTTP open: #259 |
+| 5 | Each chain has a time budget. | open: #258 |
+| 6 | A circuit breaker per host: after N stalls or failures the chain stops and is recorded as failed, and the other chains continue. | open: #258 |
+| 7 | Concurrent downloads per host are limited. | done (`max_threads`) |
+| 8 | A large file doesn't have to fit in memory. | open: #260 |
+| 9 | Listing the files has a deadline. | done (Playwright timeouts, FTP listing 5 min) |
+
+## Rules
+
+- A new engine, or a new download path, is added to `DOWNLOADS` in the
+  contract test and passes every row (or is xfail with an open issue).
+- Don't add a retry loop or fallback without a total time cap. A loop
+  that is only capped by a count multiplies the per-read timeout. For example,
+  wget's default 20 tries made one stalled HTTP file take about 5 minutes at a 1 s
+  read timeout.
+- Retry only errors a retry can fix: timeouts, resets, 5xx, 429, FTP 4xx,
+  and FTP 530 (Cerberus answers 530 under load).
+- A failure is always recorded (raised to the engine, which records it in the
+  status). It is never swallowed or left hanging.
+- Budgets are settings with generous defaults, not constants in code:
+  `SCRAPER_DOWNLOAD_DEADLINE_SECONDS`, `SCRAPER_DOWNLOAD_TOTAL_SECONDS` (#256),
+  `SCRAPER_CHAIN_BUDGET_SECONDS`, `SCRAPER_BREAKER_FAILURES` (#258).
+
+```python
+# BAD: 8 tries x a growing timeout, plus backoff, with no total cap
+for attempt in range(8):
+    try:
+        return download(timeout=timeout)
+    except socket.timeout:
+        timeout += 5
+
+# GOOD: every attempt and every wait fits inside one deadline
+deadline = time.monotonic() + total_seconds
+while time.monotonic() < deadline:
+    ...
+```
