@@ -21,7 +21,7 @@ them. The fix PR removes its mark.
 | 5 | Each chain has a time budget. | open: #258 |
 | 6 | A circuit breaker per host: after N stalls or failures the chain stops and is recorded as failed, and the other chains continue. | open: #258 |
 | 7 | Concurrent downloads per host are limited. | done (`max_threads`) |
-| 8 | A large file doesn't have to fit in memory. | open: #260 |
+| 8 | A large file doesn't have to fit in memory: past `SCRAPER_SPOOL_MIN_BYTES` it is spooled to a temp file and extracted, hashed and saved in chunks. | done (#260; queue output still needs the bytes) |
 | 9 | Listing the files has a deadline. | done (Playwright timeouts, FTP listing 5 min) |
 
 ## Rules

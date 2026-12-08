@@ -26,6 +26,10 @@ from il_supermarket_scarper.utils import (
     content_sha256,
 )
 from il_supermarket_scarper.utils.scraping.state import FilterState
+from il_supermarket_scarper.utils.files.large_content import (
+    Content,
+    close_content,
+)
 from il_supermarket_scarper.utils.network.http_errors import (
     is_permanent_download_error,
 )
@@ -858,26 +862,52 @@ class Engine(ABC):  # pylint: disable=too-many-public-methods,too-many-instance-
                     raise  # wget's own deadline, already explained
                 raise budget.exceeded(e) from error
 
-    async def _finalize_extracted_content(  # pylint: disable=too-many-locals
+    async def _finalize_extracted_content(
         self,
         entry: FileEntry,
-        file_content: bytes,
+        file_content: Content,
         file_name_with_ext: str,
         file_link: str = "",
         extra_metadata: Optional[dict] = None,
     ) -> ScrapingResult:
-        """Extract compressed bytes, apply save policy, and persist."""
+        """Extract compressed content, apply save policy, and persist.
+
+        ``file_content`` is bytes, or a LargeContent for a big file (#260);
+        any temp file is deleted here once the content is persisted.
+        """
         extract_gz = getattr(self.storage_path, "extract_gz", True)
-        (
-            file_content,
-            extracted_name,
-            extract_ok,
-            extract_error,
-        ) = await extract_if_compressed(
-            file_content,
-            file_name_with_ext,
-            extract_gz,
-        )
+        extracted = None
+        try:
+            (
+                extracted,
+                extracted_name,
+                extract_ok,
+                extract_error,
+            ) = await extract_if_compressed(
+                file_content,
+                file_name_with_ext,
+                extract_gz,
+            )
+            return await self._persist_extracted(
+                entry,
+                (extracted, extracted_name, extract_ok, extract_error),
+                file_link,
+                extra_metadata,
+            )
+        finally:
+            close_content(file_content)
+            if extracted is not file_content:
+                close_content(extracted)
+
+    async def _persist_extracted(  # pylint: disable=too-many-locals
+        self,
+        entry: FileEntry,
+        extraction,
+        file_link: str,
+        extra_metadata: Optional[dict],
+    ) -> ScrapingResult:
+        """Apply the save policy to extracted content and persist it."""
+        file_content, extracted_name, extract_ok, extract_error = extraction
         if not extract_ok:
             return ScrapingResult(
                 file_entry=entry,

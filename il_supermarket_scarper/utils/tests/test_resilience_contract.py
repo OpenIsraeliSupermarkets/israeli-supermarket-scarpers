@@ -34,6 +34,10 @@ from fake_servers import (  # pylint: disable=import-error
     FakeHttpServer,
 )
 from il_supermarket_scarper.engines.engine import Engine
+from il_supermarket_scarper.utils.files.large_content import (
+    close_content,
+    content_sha256,
+)
 from il_supermarket_scarper.utils.network.connection import (
     fetch_file_from_ftp_to_memory,
 )
@@ -48,15 +52,12 @@ DOWNLOAD_TOTAL_SECONDS = 10
 # How long a row may run before it counts as hung.
 GUARD_SECONDS = DOWNLOAD_TOTAL_SECONDS + 5
 # A huge file may use at most this much memory while downloading (#260).
+SPOOL_MIN_BYTES = 4 * 1024 * 1024
 MEMORY_BOUND_BYTES = 16 * 1024 * 1024
 
 # --------------------------------------------------------------- known gaps
-WHOLE_FILE_IN_MEMORY = "#260: the whole file is held in memory"
-
-KNOWN_GAPS = {
-    ("http", "huge"): WHOLE_FILE_IN_MEMORY,
-    ("ftp", "huge"): WHOLE_FILE_IN_MEMORY,
-}
+# Rows for open gaps: (path, behavior) -> "#issue: why". None open today.
+KNOWN_GAPS = {}
 
 # What each behavior must end in.
 EXPECTED = {
@@ -132,7 +133,8 @@ def _child(download, http_server, ftp_server, behavior, pipe):
     try:
         content = download(http_server, ftp_server, behavior)
         _, peak = tracemalloc.get_traced_memory()
-        pipe.send(("content", len(content), hashlib.sha256(content).hexdigest(), peak))
+        pipe.send(("content", len(content), content_sha256(content), peak))
+        close_content(content)
     except BaseException as error:  # pylint: disable=broad-exception-caught
         pipe.send(("error", type(error).__name__, str(error)[:200], None))
     finally:
@@ -168,6 +170,7 @@ def servers(monkeypatch):
         "SCRAPER_DOWNLOAD_DEADLINE_SECONDS", str(DOWNLOAD_DEADLINE_SECONDS)
     )
     monkeypatch.setenv("SCRAPER_DOWNLOAD_TOTAL_SECONDS", str(DOWNLOAD_TOTAL_SECONDS))
+    monkeypatch.setenv("SCRAPER_SPOOL_MIN_BYTES", str(SPOOL_MIN_BYTES))
     http_server = FakeHttpServer().start()
     ftp_server = FakeFtpServer().start()
     yield http_server, ftp_server
