@@ -138,6 +138,11 @@ class ChainGuard:
         self.skipped += 1
         return f"not attempted: {self.stopped_reason}"
 
+    def stop(self, reason: str, why: str):
+        """Stop the chain for a reason found outside the guard (#270)."""
+        if self.stopped_reason is None:
+            self._stop(reason, why)
+
     def _stop(self, reason: str, why: str):
         self.stopped_reason = reason
         Logger.warning(

@@ -4,7 +4,7 @@ import requests
 from il_supermarket_scarper.utils import Logger
 from il_supermarket_scarper.utils import FileEntry
 from il_supermarket_scarper.utils.scraping.state import FilterState
-from il_supermarket_scarper.utils.core.async_work import stream_as_completed
+from il_supermarket_scarper.utils.scraping.temporary_errors import LISTING
 from .web import WebBase
 from .listing_check import ListingFormatError, check_listing
 
@@ -36,18 +36,32 @@ class ApiWebEngine(WebBase):
         self.session = requests.Session()
 
     def get_api_data(self, endpoint, params=None, timeout=30):
-        """Make API call and return JSON response"""
+        """Make an API call and return its JSON.
+
+        A failed call raises (#270): it used to return ``[]``, which read as
+        "nothing there" and turned an outage into an empty chain. A body that
+        isn't JSON is drift (#268).
+        """
         url = f"{self.url.rstrip('/')}{endpoint}"
+        response = self.session.get(url, params=params, timeout=timeout)
+        response.raise_for_status()
         try:
-            response = self.session.get(url, params=params, timeout=timeout)
-            response.raise_for_status()
             return response.json()
-        except requests.exceptions.RequestException as e:
-            Logger.error(f"API request failed: {e}")
-            return []
-        except json.JSONDecodeError as e:
-            Logger.error(f"Failed to parse JSON response: {e}")
-            return []
+        except (json.JSONDecodeError, ValueError) as e:
+            error = ListingFormatError(f"{url}: the answer is not JSON: {e}")
+            self.report_listing_drift(error)
+            raise error from e
+
+    async def get_api_data_with_patience(self, endpoint, params=None):
+        """get_api_data in a worker thread, retried once, longer, on a
+        temporary error (#270)."""
+        return await self.call_with_patience(
+            lambda timeout: asyncio.to_thread(
+                self.get_api_data, endpoint, params, timeout
+            ),
+            LISTING,
+            f"API {endpoint} {params or ''}",
+        )
 
     async def get_request_url(self, files_types=None, store_id=None, when_date=None):
         """get API endpoints to query"""
@@ -60,19 +74,15 @@ class ApiWebEngine(WebBase):
         """
         return req_res.json() if hasattr(req_res, "json") else json.loads(req_res.text)
 
-    def _fetch_entries_for_request(self, request_info):
+    def _fetch_entries_for_request(self, request_info, timeout):
         """Sync fetch of one listing endpoint (run in a worker thread).
 
-        A network failure is logged and lists nothing, as before. A response
-        that no longer fits the protocol raises ListingFormatError (#268).
+        A failed request raises (#270); the caller retries it once, longer,
+        when the error is temporary. A response that no longer fits the
+        protocol raises ListingFormatError (#268).
         """
-        try:
-            timeout = request_info.get("timeout", 30)
-            response = self.session.get(request_info["url"], timeout=timeout)
-            response.raise_for_status()
-        except Exception as e:  # pylint: disable=broad-exception-caught
-            Logger.error(f"Failed to get data from {request_info['url']}: {e}")
-            return []
+        response = self.session.get(request_info["url"], timeout=timeout)
+        response.raise_for_status()
         # Step 1: the response is a list of rows
         return self.parse_listing_rows(response, f"listing {request_info['url']}")
 
@@ -108,8 +118,15 @@ class ApiWebEngine(WebBase):
         async def fetch_files(request_info):
             where = f"listing {request_info.get('url')}"
             try:
-                raw = await asyncio.to_thread(
-                    self._fetch_entries_for_request, request_info
+                # Step 1: the request, retried once, longer, if the host is
+                # down for a moment (#270)
+                raw = await self.call_with_patience(
+                    lambda timeout: asyncio.to_thread(
+                        self._fetch_entries_for_request, request_info, timeout
+                    ),
+                    LISTING,
+                    where,
+                    timeout=request_info.get("timeout", 30),
                 )
                 entries = self._filter_streamed_entries(raw, files_types)
                 extracted = []
@@ -121,13 +138,7 @@ class ApiWebEngine(WebBase):
                 self.report_listing_drift(error)
                 raise
 
-        async for file_entry in stream_as_completed(
-            requests_to_make,
-            fetch_files,
-            max(1, self.max_threads),
-            source_error_prefix="Error getting API listing URL",
-            work_error_prefix="Error listing files from API",
-        ):
+        async for file_entry in self.stream_listing(requests_to_make, fetch_files):
             yield file_entry
 
     async def collect_files_details_from_site(  # pylint: disable=too-many-locals

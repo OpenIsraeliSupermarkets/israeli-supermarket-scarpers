@@ -4,7 +4,6 @@ from bs4 import BeautifulSoup
 from il_supermarket_scarper.utils import FileEntry, Logger
 from il_supermarket_scarper.utils import convert_nl_size_to_bytes, UnitSize
 from il_supermarket_scarper.utils.scraping.state import FilterState
-from il_supermarket_scarper.utils.core.async_work import stream_as_completed
 from .engine import Engine
 from .listing_check import ListingFormatError, check_listing, expect_rows
 
@@ -161,12 +160,9 @@ class WebBase(Engine):
         gen = self.get_request_url(
             files_types=files_types, store_id=store_id, when_date=when_date
         )
-        async for file_entry in stream_as_completed(
-            gen,
-            self._fetch_files_from_request,
-            max(1, self.max_threads),
-            source_error_prefix="Error getting listing URL",
-            work_error_prefix="Error listing files from URL",
+        # A failed listing URL is recorded, not just logged (#270)
+        async for file_entry in self.stream_listing(
+            gen, self._fetch_files_from_request
         ):
             yield file_entry
 

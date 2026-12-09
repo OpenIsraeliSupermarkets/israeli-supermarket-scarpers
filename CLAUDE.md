@@ -5,3 +5,4 @@
 @.cursor/rules/keep-historical-chain-ids.mdc
 @.cursor/rules/chain-protocol-drift.mdc
 @.cursor/rules/scraper-resilience-contract.mdc
+@.cursor/rules/scraper-temporary-errors.mdc

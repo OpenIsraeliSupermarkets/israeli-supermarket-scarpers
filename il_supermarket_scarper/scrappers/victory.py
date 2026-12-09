@@ -7,6 +7,20 @@ from il_supermarket_scarper.utils import (
     FileTypesFilters,
 )
 from il_supermarket_scarper.engines import Matrix
+from il_supermarket_scarper.utils.scraping.temporary_errors import (
+    HOST_STALLED,
+    PUBLISHING_WINDOW,
+)
+
+# laibcatalog publishes hourly; its stall starts a minute or so before the
+# hour and lasts about 4 minutes. A few minutes of margin on both sides.
+PUBLISHING_WINDOW_MINUTES = (55, 10)
+
+
+def _in_publishing_window(at):
+    """True from minute :55 to minute :10 of an hour."""
+    start, end = PUBLISHING_WINDOW_MINUTES
+    return at.minute >= start or at.minute <= end
 
 
 class _LaibcatalogApiScraper(ApiWebEngine):
@@ -25,9 +39,14 @@ class _LaibcatalogApiScraper(ApiWebEngine):
         )
         self.chain_hebrew_name = None
 
-    def get_branches(self, chain_id):
-        """Get available branches for a chain ID"""
-        return self.get_api_data("/webapi/api/getbranches", {"edi": chain_id})
+    async def get_branches(self, chain_id):
+        """Get available branches for a chain ID.
+
+        A failed call raises (#270): only a real empty answer is "no branches".
+        """
+        return await self.get_api_data_with_patience(
+            "/webapi/api/getbranches", {"edi": chain_id}
+        )
 
     def get_files(self, chain_id, branch_number=None):
         """Get available files for a chain ID and optional branch"""
@@ -35,6 +54,17 @@ class _LaibcatalogApiScraper(ApiWebEngine):
         if branch_number is not None:
             params["branchNumber"] = branch_number
         return self.get_api_data("/webapi/api/getfiles", params)
+
+    def temporary_reason(self, error, context):
+        """laibcatalog.co.il stops answering for about 4 minutes while it
+        publishes, around the top of every hour (all callers at once,
+        2026-12-09 09:59:53-10:04:12 Israel time). A timeout then is the
+        publishing window; the next iteration lists again (#270).
+        """
+        reason = super().temporary_reason(error, context)
+        if reason == HOST_STALLED and _in_publishing_window(context.at):
+            return PUBLISHING_WINDOW
+        return reason
 
     async def get_request_url(self, files_types=None, store_id=None, when_date=None):
         """Generate API requests for getting file lists.
@@ -49,7 +79,7 @@ class _LaibcatalogApiScraper(ApiWebEngine):
         for chain_id in self.get_chain_id():
             url = f"{self.url.rstrip('/')}/webapi/api/getfiles?edi={chain_id}"
             branch_num = None
-            branches = self.get_branches(chain_id)
+            branches = await self.get_branches(chain_id)
             if not branches:
                 Logger.debug(
                     f"No branches for chain {chain_id}; skipping getfiles"

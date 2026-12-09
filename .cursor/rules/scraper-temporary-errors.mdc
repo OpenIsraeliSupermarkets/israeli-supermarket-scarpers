@@ -1,0 +1,69 @@
+---
+description: How a scraper tells a chain's server being down for a moment from a real error, and what it does about it
+alwaysApply: true
+---
+
+# Temporary chain-side errors
+
+A chain's server is sometimes down for a few minutes. The same request works
+a little later. The scraper must not wait minutes for it inside the run, and
+must never read it as "the chain published nothing". It retries once, with a
+longer timeout. If that fails too, the chain stops for this iteration,
+recorded as failed with the estimated reason. The next `scrape()` call is the
+retry (#270).
+
+## The flow (`Engine.call_with_patience`)
+
+1. The normal attempt, with the normal timeout.
+2. `Engine.temporary_reason(error, context)` returns a reason: one more
+   attempt with `SCRAPER_PATIENCE_FACTOR` (default 2) times the timeout.
+   It returns `None`: the error is raised as it is (today's handling).
+3. Still failing: `ChainTemporarilyDown(reason)`. The chain ends with
+   `completed_successfully=False` and `stopped_reason="temporary:<reason>"`.
+   Files already saved stay. Files not yet attempted are recorded as failed.
+
+## Who decides
+
+- `default_temporary_reason` (`utils/scraping/temporary_errors.py`) holds the
+  patterns that are true on every host. `Engine.temporary_reason` returns it.
+- An engine overrides `temporary_reason` for its host's own patterns and calls
+  `super()` for the rest. A scraper overrides it only for a quirk of its site.
+- The reason depends on the context: the step (listing or download) and the
+  time (Israel time).
+
+## Patterns we have seen
+
+| Hosts | Signal | Step | Verdict | Reason | Evidence |
+|---|---|---|---|---|---|
+| all | timeout (read/connect) | any | temporary | `host_stalled` | laibcatalog 2026-12-09 |
+| laibcatalog (Victory, Het Cohen, Mahsani new sources) | timeout at minute :55 to :10 | any | temporary | `publishing_window` | stall 09:59:53-10:04:12 Israel, 2026-12-09; prod `RemoteDisconnected` 2026-12-08 23:39 UTC |
+| all | reset, `RemoteDisconnected`, connection error | any | temporary | `connection_reset` | binaprojects bursts, prod 2026-12-08 10:26-10:43 UTC |
+| all | HTTP 5xx | any | temporary | `server_error` | |
+| all | HTTP 429; HTTP 403 on a listing (WAF rate limit) | listing / any | temporary | `throttled` | |
+| Cerberus FTP | FTP 4xx reply (426, 451) | any | temporary | `server_busy` | prod `error_temp 426`, retried OK |
+| Super-Pharm | HTTP 491 on download bursts | download | temporary | (wget fallback recovers it) | 381 of 381 recovered on staging |
+| Cerberus FTP | FTP 550 for yesterday's files at 01:13-01:18 | download | permanent per file | | Rami Levy, Yohananof, Tiv Taam |
+| Shufersal | blob 404 | download | permanent per file | | superseded files |
+| all | HTTP 404/410; 400/401/403 on a file | any | permanent | | #259 |
+| all | anything else on a listing | listing | temporary | `unknown` | |
+| laibcatalog, Osher Ad, Keshet, Netiv Hased | a valid empty listing after midnight | listing | **not an error** | | success with 0 files |
+
+## Rules
+
+- **A failed listing is never an empty listing.** Only a valid answer with no
+  rows is "no files". A listing request raises on failure; it never returns
+  `[]` in place of an error.
+- Listing requests run through `Engine.stream_listing`, so a failed request
+  is recorded by `Engine.report_listing_failure` (log marker
+  `LISTING_FAILED`), never only logged.
+- An unknown error on a listing counts as temporary (`unknown`): ending one
+  chain early costs one iteration, while reading it as empty loses files
+  silently.
+- Never add a wait of minutes, or more than one patient retry. The next
+  iteration is the retry.
+- A permanent per-file error (gone, refused) is recorded once for that file
+  and does not stop the chain.
+- A new pattern gets a row in this table, with its evidence (date + log
+  line), and a test in `engines/tests/test_temporary_errors.py`.
+- Download paths: the shared default already applies to their verdict; the
+  patient retry on downloads is its own issue.

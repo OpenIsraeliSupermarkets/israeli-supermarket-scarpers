@@ -41,7 +41,8 @@ them. The fix PR removes its mark.
   request stops retrying on 404/410 only, since a 403 there can be a WAF rate
   limit (`utils/network/http_errors.py`).
 - A failure is always recorded (raised to the engine, which records it in the
-  status). It is never swallowed or left hanging.
+  status). It is never swallowed or left hanging. A failed listing is never
+  read as an empty one: see scraper-temporary-errors.mdc (#270).
 - Budgets are settings with generous defaults, not constants in code:
   `SCRAPER_DOWNLOAD_DEADLINE_SECONDS`, `SCRAPER_DOWNLOAD_TOTAL_SECONDS` (#256),
   `SCRAPER_CHAIN_BUDGET_SECONDS`, `SCRAPER_BREAKER_FAILURES` (#258),
