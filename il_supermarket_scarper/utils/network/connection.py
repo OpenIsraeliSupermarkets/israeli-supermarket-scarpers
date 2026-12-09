@@ -631,7 +631,9 @@ def get_from_webpage(cached_page, extraction_type):
     return content
 
 
-def url_retrieve_to_memory(url, timeout=30, chunk_size=8192, deadline_seconds=None):
+def url_retrieve_to_memory(
+    url, timeout=30, chunk_size=8192, deadline_seconds=None, cancelled=None
+):
     """Download URL content to memory. ``timeout`` bounds each read and
     ``deadline_seconds`` the whole body, so a trickle is cut off (#256)."""
     url = unescape(url)
@@ -649,7 +651,7 @@ def url_retrieve_to_memory(url, timeout=30, chunk_size=8192, deadline_seconds=No
         # Big files go to a temp file, not memory (#260).
         file_buffer = Spool()
         with deadline_watchdog(
-            deadline_seconds, lambda: shutdown_response(_request)
+            deadline_seconds, lambda: shutdown_response(_request), cancelled
         ) as cut_off:
             try:
                 for chunk in _request.iter_content(chunk_size=chunk_size):

@@ -213,6 +213,8 @@ The following environment variables can be used to configure the scraper:
 - `SCRAPER_DOWNLOAD_DEADLINE_SECONDS`: Time limit for one attempt at downloading one file (default: `1200`, 20 min). Each read also has its own 30 s timeout; this one ends transfers that keep trickling bytes. Applies to FTP, HTTP and the wget fallback.
 - `SCRAPER_DOWNLOAD_TOTAL_SECONDS`: Time limit for all attempts at one file, retry waits and the wget fallback included (default: `2400`, 40 min). When it runs out the file is recorded as failed and the scrape moves on.
 - `SCRAPER_SPOOL_MIN_BYTES`: Downloads at least this big (default: `50000000`, 50 MB) are written to a temp file instead of memory, and extracted, hashed and saved to disk in chunks. With `OUTPUT_MODE=queue` the message still carries the whole file.
+- `SCRAPER_CHAIN_BUDGET_SECONDS`: Time limit for one chain's whole scrape (default: `10800`, 3 h). When it runs out, the download in flight is cut off and the remaining files are recorded as failed (`not attempted: budget_exceeded`); other chains go on.
+- `SCRAPER_BREAKER_FAILURES`: Network failures in a row (timeouts, resets, 5xx, 429) after which a chain stops and its remaining files are recorded as failed (`not attempted: circuit_open`) (default: `5`). A missing or refused file doesn't count. The scrape's completion status carries `stopped_reason`.
 
 ### Output Configuration
 - `OUTPUT_MODE`: Where to save scraped files (default: "disk")

@@ -36,6 +36,7 @@ class ScrapingResult:  # pylint: disable=too-many-instance-attributes
         restart_and_retry: bool = False,
         source_corrupt: bool = False,
         saved_file_name: Optional[str] = None,
+        network_failure: bool = False,
     ):
         self.file_entry = file_entry
         # Prefer post-extract name so verified digests match FileOutput keys.
@@ -50,6 +51,9 @@ class ScrapingResult:  # pylint: disable=too-many-instance-attributes
         # True when the remote file itself is truncated/corrupt (download size
         # matched, extract still failed after retries). Not a fetch bug.
         self.source_corrupt = source_corrupt
+        # True when the download failed because the server is in trouble
+        # (timeout, reset, 5xx): counts toward the chain's breaker (#258).
+        self.network_failure = network_failure
 
     @classmethod
     def not_saved(

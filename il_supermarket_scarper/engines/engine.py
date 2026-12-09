@@ -8,6 +8,7 @@ import shutil
 import uuid
 import datetime
 import asyncio
+import threading
 from typing import Any, AsyncGenerator, Dict, Optional
 from il_supermarket_scarper.utils import (
     FileEntry,
@@ -26,6 +27,11 @@ from il_supermarket_scarper.utils import (
     content_sha256,
 )
 from il_supermarket_scarper.utils.scraping.state import FilterState
+from il_supermarket_scarper.utils.scraping.chain_guard import (
+    BUDGET_EXCEEDED,
+    ChainGuard,
+    is_network_failure,
+)
 from il_supermarket_scarper.utils.files.large_content import (
     Content,
     close_content,
@@ -148,6 +154,7 @@ class Engine(ABC):  # pylint: disable=too-many-public-methods,too-many-instance-
         self.max_threads = max_threads
         # Listing pages whose format no longer fits the chain's protocol (#268)
         self.listing_drift: list = []
+        self.chain_guard: Optional[ChainGuard] = None  # set per scrape (#258)
         self.listing_date_format = listing_date_format
         self.listing_date_key = listing_date_key
 
@@ -664,11 +671,21 @@ class Engine(ABC):  # pylint: disable=too-many-public-methods,too-many-instance-
                     f"{self.chain.value}: requested files not listed on the site "
                     f"this run: {sorted(self.forced.pending)}"
                 )
-            # A drifted listing means files may be missing: not a success (#268)
+            guard = getattr(self, "chain_guard", None)
+            stopped_reason = guard.stopped_reason if guard else None
+            if guard and stopped_reason:
+                Logger.warning(
+                    f"{self.chain.value}: scrape stopped early ({stopped_reason}); "
+                    f"{guard.skipped} files not attempted"
+                )
+            # A drifted listing (#268) or an early stop (#258) means files
+            # may be missing: not a success
             self.status.on_scrape_completed(
                 self.get_storage_path(),
                 completed_successfully=completed_successfully
-                and not self.listing_drift,
+                and not self.listing_drift
+                and not stopped_reason,
+                stopped_reason=stopped_reason,
             )
             await self._post_scraping()
 
@@ -722,23 +739,38 @@ class Engine(ABC):  # pylint: disable=too-many-public-methods,too-many-instance-
 
         # Semaphore to limit concurrent downloads
         semaphore = asyncio.Semaphore(self.max_threads)
+        # Time budget and circuit breaker for this chain (#258).
+        guard = self.chain_guard = ChainGuard(self.get_chain_name())
+
+        def failed(file_details, error, network_failure=False):
+            return ScrapingResult(
+                file_entry=file_details,
+                downloaded=False,
+                save_decision=None,
+                extract_succefully=False,
+                error=error,
+                restart_and_retry=False,
+                network_failure=network_failure,
+            )
 
         # Helper function to process a single file with semaphore
         async def process_file_with_semaphore(file_details):
             async with semaphore:
+                if guard.stop_reason():
+                    return failed(file_details, guard.not_attempted_error())
                 try:
-                    return await self.process_file(file_details)
+                    result = await asyncio.wait_for(
+                        self.process_file(file_details), timeout=guard.remaining()
+                    )
                 except Exception as e:  # pylint: disable=broad-except
+                    if guard.stop_reason() == BUDGET_EXCEEDED:
+                        # Cut off by the chain's budget, not a file error.
+                        return failed(file_details, f"cut off: {BUDGET_EXCEEDED}")
                     Logger.error(f"Error in process_file: {e}")
                     self.status.register_download_fail(e, file_details)
-                    return ScrapingResult(
-                        file_entry=file_details,
-                        downloaded=False,
-                        save_decision=None,
-                        extract_succefully=False,
-                        error=str(e),
-                        restart_and_retry=False,
-                    )
+                    result = failed(file_details, str(e), is_network_failure(e))
+                guard.record(result.downloaded, result.network_failure)
+                return result
 
         files_generator = self.collect_files_details_from_site(
             state,
@@ -820,10 +852,22 @@ class Engine(ABC):  # pylint: disable=too-many-public-methods,too-many-instance-
 
     @async_url_connection_retry()
     async def retrieve_file_to_memory(self, file_link, timeout=30):
-        """download file directly to memory"""
-        return await asyncio.to_thread(
-            url_retrieve_to_memory, file_link, timeout=timeout
-        )
+        """download file directly to memory
+
+        If this coroutine is cancelled (the chain's budget ran out, #258), the
+        download thread is told to drop its connection instead of running on.
+        """
+        cancelled = threading.Event()
+        try:
+            return await asyncio.to_thread(
+                url_retrieve_to_memory,
+                file_link,
+                timeout=timeout,
+                cancelled=cancelled,
+            )
+        except asyncio.CancelledError:
+            cancelled.set()
+            raise
 
     async def _wget_file_to_memory(self, file_link, timeout):
         return await wget_file_to_memory(file_link, timeout)
@@ -1004,6 +1048,7 @@ class Engine(ABC):  # pylint: disable=too-many-public-methods,too-many-instance-
         max_attempts = 3
         result = None
         saved_file_name = None
+        network_failure = False
 
         try:
             if file_link is None:
@@ -1068,6 +1113,7 @@ class Engine(ABC):  # pylint: disable=too-many-public-methods,too-many-instance-
             Logger.error(f"Error processing {file_link}, downloaded={downloaded}")
             Logger.error_execption(exception)
             error = str(exception)
+            network_failure = is_network_failure(exception)
 
         return ScrapingResult(
             file_entry=entry,
@@ -1079,4 +1125,5 @@ class Engine(ABC):  # pylint: disable=too-many-public-methods,too-many-instance-
             restart_and_retry=restart_and_retry,
             source_corrupt=source_corrupt,
             saved_file_name=saved_file_name,
+            network_failure=network_failure,
         )

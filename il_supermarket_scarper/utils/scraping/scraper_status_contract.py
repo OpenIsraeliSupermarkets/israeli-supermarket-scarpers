@@ -83,6 +83,9 @@ class EstimatedSizeStatus(BaseModel):
     system_timestamp: Optional[datetime] = None
     folder_size: Optional[FolderSizeInfo] = None
     completed_successfully: bool = True
+    # Set when the chain's scrape was stopped early (#258): "budget_exceeded"
+    # or "circuit_open". The files not attempted are recorded as failed.
+    stopped_reason: Optional[str] = None
 
 
 # -- Events Status --

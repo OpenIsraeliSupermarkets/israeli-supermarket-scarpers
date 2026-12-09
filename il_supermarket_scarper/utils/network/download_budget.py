@@ -91,28 +91,36 @@ class DownloadBudget:
 
 
 @contextmanager
-def deadline_watchdog(seconds, on_expire):
-    """Call ``on_expire()`` from a timer thread if the block outlives ``seconds``.
+def deadline_watchdog(seconds, on_expire, cancelled=None):
+    """Call ``on_expire()`` from a watcher thread if the block outlives
+    ``seconds``, or as soon as the ``cancelled`` Event is set (the caller gave
+    up, e.g. the chain's time budget ran out: #258).
 
     Yields an Event that is set once the watchdog fired, so the block can tell
     "I was cut off" from an ordinary error.
     """
     fired = threading.Event()
+    done = threading.Event()
+    deadline = time.monotonic() + max(0.0, seconds)
 
-    def _fire():
-        fired.set()
-        try:
-            on_expire()
-        except Exception:  # pylint: disable=broad-exception-caught
-            pass
+    def _watch():
+        while not done.is_set():
+            left = deadline - time.monotonic()
+            if left <= 0 or (cancelled is not None and cancelled.is_set()):
+                fired.set()
+                try:
+                    on_expire()
+                except Exception:  # pylint: disable=broad-exception-caught
+                    pass
+                return
+            done.wait(left if cancelled is None else min(left, 0.5))
 
-    timer = threading.Timer(max(0.0, seconds), _fire)
-    timer.daemon = True
-    timer.start()
+    watcher = threading.Thread(target=_watch, daemon=True)
+    watcher.start()
     try:
         yield fired
     finally:
-        timer.cancel()
+        done.set()
 
 
 def deadline_error(name, deadline_seconds, received, expected=-1):

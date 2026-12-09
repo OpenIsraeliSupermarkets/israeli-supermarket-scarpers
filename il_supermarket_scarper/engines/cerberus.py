@@ -11,6 +11,7 @@ from il_supermarket_scarper.utils import (
     ScrapingResult,
 )
 from il_supermarket_scarper.utils.scraping.state import FilterState
+from il_supermarket_scarper.utils.scraping.chain_guard import is_network_failure
 from .engine import Engine
 
 
@@ -174,7 +175,7 @@ class Cerberus(Engine):
             ):
                 yield entry
 
-    async def persist_from_ftp(self, entry):
+    async def persist_from_ftp(self, entry):  # pylint: disable=too-many-locals
         """Download from FTP then reuse Engine extract/persist pipeline."""
         file_name = entry.name
         downloaded = False
@@ -184,6 +185,7 @@ class Cerberus(Engine):
         error = None
         result = None
         max_attempts = 3
+        network_failure = False
         try:
             ext = file_name.split(".")[-1] if "." in file_name else ""
             if ext not in ["gz", "xml"]:
@@ -243,6 +245,7 @@ class Cerberus(Engine):
             Logger.error_execption(exception)
             error = str(exception)
             restart_and_retry = True
+            network_failure = is_network_failure(exception)
 
         yield ScrapingResult(
             file_entry=entry,
@@ -254,4 +257,5 @@ class Cerberus(Engine):
             error=error,
             source_corrupt=source_corrupt,
             saved_file_name=None if result is None else result.file_name,
+            network_failure=network_failure,
         )

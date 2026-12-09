@@ -120,14 +120,18 @@ class ScraperStatus:
         self._insert_event(ScraperStatus.DOWNLOADED, **event_data)
 
     def on_scrape_completed(
-        self, folder_name: str, completed_successfully: bool = True
+        self,
+        folder_name: str,
+        completed_successfully: bool = True,
+        stopped_reason: Optional[str] = None,
     ):
-        """Report when scraping is completed."""
+        """Report when scraping is completed (``stopped_reason``: #258)."""
         try:
             self._insert_global_status(
                 ScraperStatus.ESTIMATED_SIZE,
                 folder_size=log_folder_details(folder_name),
                 completed_successfully=completed_successfully,
+                stopped_reason=stopped_reason,
             )
         finally:
             self.flush()

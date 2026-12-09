@@ -18,8 +18,8 @@ them. The fix PR removes its mark.
 | 2 | Each file has a whole-download deadline, so a trickle ends. | done (#256) |
 | 3 | Retries for one file are capped in **total time**, not only in count. | done (#256) |
 | 4 | An error a retry can't fix (HTTP 404/403/410, FTP 550) fails on the first attempt, with no fallback retry. | done (FTP 550 #215, HTTP #259) |
-| 5 | Each chain has a time budget. | open: #258 |
-| 6 | A circuit breaker per host: after N stalls or failures the chain stops and is recorded as failed, and the other chains continue. | open: #258 |
+| 5 | Each chain has a time budget; when it runs out, the download in flight is cut off and the rest are not attempted. | done (#258) |
+| 6 | A circuit breaker per chain (each chain is one server): after N stalls or failures the chain stops and is recorded as failed, and the other chains continue. Only server trouble counts (timeouts, resets, 5xx, 429), not a missing or refused file. | done (#258) |
 | 7 | Concurrent downloads per host are limited. | done (`max_threads`) |
 | 8 | A large file doesn't have to fit in memory: past `SCRAPER_SPOOL_MIN_BYTES` it is spooled to a temp file and extracted, hashed and saved in chunks. | done (#260; queue output still needs the bytes) |
 | 9 | Listing the files has a deadline. | done (Playwright timeouts, FTP listing 5 min) |
@@ -28,6 +28,9 @@ them. The fix PR removes its mark.
 
 - A new engine, or a new download path, is added to `DOWNLOADS` in the
   contract test and passes every row (or is xfail with an open issue).
+- An engine downloads inside `Engine._scrape`, so the chain guard
+  (`utils/scraping/chain_guard.py`) covers it; a new failure handler sets
+  `ScrapingResult.network_failure` with `is_network_failure(error)`.
 - Don't add a retry loop or fallback without a total time cap. A loop
   that is only capped by a count multiplies the per-read timeout. For example,
   wget's default 20 tries made one stalled HTTP file take about 5 minutes at a 1 s
@@ -41,7 +44,8 @@ them. The fix PR removes its mark.
   status). It is never swallowed or left hanging.
 - Budgets are settings with generous defaults, not constants in code:
   `SCRAPER_DOWNLOAD_DEADLINE_SECONDS`, `SCRAPER_DOWNLOAD_TOTAL_SECONDS` (#256),
-  `SCRAPER_CHAIN_BUDGET_SECONDS`, `SCRAPER_BREAKER_FAILURES` (#258).
+  `SCRAPER_CHAIN_BUDGET_SECONDS`, `SCRAPER_BREAKER_FAILURES` (#258),
+  `SCRAPER_SPOOL_MIN_BYTES` (#260).
 
 ```python
 # BAD: 8 tries x a growing timeout, plus backoff, with no total cap
