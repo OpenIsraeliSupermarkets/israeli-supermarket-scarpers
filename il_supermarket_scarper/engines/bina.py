@@ -6,7 +6,6 @@ from il_supermarket_scarper.utils import (
     Logger,
     FileTypesFilters,
 )
-from il_supermarket_scarper.utils.core.async_work import stream_as_completed
 
 from .apsx import Aspx
 
@@ -136,12 +135,9 @@ class Bina(Aspx):
 
         while queries:
             capped = []
-            async for query, is_capped, entries in stream_as_completed(
-                self._listing_requests(queries),
-                self._fetch_listing,
-                max(1, self.max_threads),
-                source_error_prefix="Error getting listing URL",
-                work_error_prefix="Error listing files from URL",
+            # A failed listing query is recorded, not just logged (#270)
+            async for query, is_capped, entries in self.stream_listing(
+                self._listing_requests(queries), self._fetch_listing
             ):
                 if is_capped:
                     capped.append((query, self._newest_day(entries)))
@@ -160,8 +156,8 @@ class Bina(Aspx):
                         )
                     )
                 except Exception as error:  # pylint: disable=broad-exception-caught
-                    Logger.error(f"Error narrowing listing query {query}: {error}")
-                    Logger.error_execption(error)
+                    # The narrower queries never ran: files may be missing
+                    self.report_listing_failure(error)
 
     async def _listing_requests(self, queries):
         """Pair every query with the request that sends it."""

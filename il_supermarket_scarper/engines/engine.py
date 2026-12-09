@@ -49,7 +49,19 @@ from il_supermarket_scarper.utils.files.gzip_utils import extract_if_compressed
 from il_supermarket_scarper.utils.files.forced_downloads import ForcedDownloads
 from il_supermarket_scarper.utils.files.save_policy import SavePolicy
 from il_supermarket_scarper.utils.files.verified_downloads import VerifiedDownloads
-from .listing_check import DRIFT_MARKER
+from il_supermarket_scarper.utils.scraping.temporary_errors import (
+    LISTING,
+    TEMPORARY_PREFIX,
+    ChainTemporarilyDown,
+    ErrorContext,
+    default_temporary_reason,
+    patience_factor,
+)
+from .listing_check import DRIFT_MARKER, ListingFormatError
+
+# Every failed listing request is logged with this marker (#270)
+LISTING_FAILED_MARKER = "LISTING_FAILED"
+
 
 
 @dataclass(frozen=True)
@@ -154,6 +166,8 @@ class Engine(ABC):  # pylint: disable=too-many-public-methods,too-many-instance-
         self.max_threads = max_threads
         # Listing pages whose format no longer fits the chain's protocol (#268)
         self.listing_drift: list = []
+        # Listing requests that failed, as their stop reasons (#270)
+        self.listing_failures: list = []
         self.chain_guard: Optional[ChainGuard] = None  # set per scrape (#258)
         self.listing_date_format = listing_date_format
         self.listing_date_key = listing_date_key
@@ -642,6 +656,7 @@ class Engine(ABC):  # pylint: disable=too-many-public-methods,too-many-instance-
         self.storage_path.make_sure_accassible()
         completed_successfully = True
         self.listing_drift = []
+        self.listing_failures = []
 
         if state is None:
             state = FilterState()
@@ -673,13 +688,16 @@ class Engine(ABC):  # pylint: disable=too-many-public-methods,too-many-instance-
                 )
             guard = getattr(self, "chain_guard", None)
             stopped_reason = guard.stopped_reason if guard else None
+            # A failed listing (#270) stops the chain too, guard or not
+            if not stopped_reason and self.listing_failures:
+                stopped_reason = self.listing_failures[0]
             if guard and stopped_reason:
                 Logger.warning(
                     f"{self.chain.value}: scrape stopped early ({stopped_reason}); "
                     f"{guard.skipped} files not attempted"
                 )
-            # A drifted listing (#268) or an early stop (#258) means files
-            # may be missing: not a success
+            # A drifted listing (#268), a failed listing (#270) or an early
+            # stop (#258) means files may be missing: not a success
             self.status.on_scrape_completed(
                 self.get_storage_path(),
                 completed_successfully=completed_successfully
@@ -786,12 +804,13 @@ class Engine(ABC):  # pylint: disable=too-many-public-methods,too-many-instance-
             random_selection=random_selection,
         )
 
+        # A listing error that reaches here is recorded, not just logged (#270)
         async for result in stream_as_completed(
             files_generator,
             process_file_with_semaphore,
             self.max_threads,
-            source_error_prefix="Error collecting file details",
             work_error_prefix="Error processing download",
+            on_source_error=self.report_listing_failure,
         ):
             yield result
 
@@ -803,6 +822,92 @@ class Engine(ABC):  # pylint: disable=too-many-public-methods,too-many-instance-
         """
         self.listing_drift.append(str(error))
         Logger.error(f"{DRIFT_MARKER} {self.chain.value}: {error}")
+
+    # ------------------------------------------- temporary errors (#270)
+    def temporary_reason(self, error, context: ErrorContext) -> Optional[str]:
+        """The estimated reason when ``error`` means the chain's side is down
+        for a moment, or None when it doesn't.
+
+        The default holds for every host (timeouts, resets, 5xx, 429, FTP
+        4xx; an unknown listing error). An engine or a scraper overrides this
+        for a pattern of its own host and calls super() for the rest.
+        """
+        # A page that no longer fits the protocol is drift (#268): asking
+        # again gets the same page
+        if isinstance(error, ListingFormatError):
+            return None
+        return default_temporary_reason(error, context)
+
+    async def call_with_patience(self, request, step, where, timeout=30):
+        """Run ``await request(timeout)``; retry once, longer, on a temporary
+        error; if that fails too, raise ChainTemporarilyDown.
+
+        An error that is not temporary is raised as it is.
+        """
+        # Step 1: the normal attempt
+        try:
+            return await request(timeout)
+        except Exception as error:  # pylint: disable=broad-exception-caught
+            reason = self.temporary_reason(error, ErrorContext(step))
+            if reason is None:
+                raise
+            longer = timeout * patience_factor()
+            Logger.warning(
+                f"{self.chain.value}: {where}: temporary error ({reason}): "
+                f"{error}; retrying once with a {longer:.0f} s timeout"
+            )
+
+        # Step 2: one more attempt with a longer timeout
+        try:
+            return await request(longer)
+        except Exception as error:  # pylint: disable=broad-exception-caught
+            # Step 3: still down: this chain stops for this iteration
+            reason = self.temporary_reason(error, ErrorContext(step)) or reason
+            raise ChainTemporarilyDown(reason, where) from error
+
+    def stream_listing(self, source, fetch):
+        """stream_as_completed for listing requests.
+
+        A failed request is recorded with report_listing_failure, never only
+        logged, so a listing that failed can't read as an empty chain (#270).
+        """
+        return stream_as_completed(
+            source,
+            fetch,
+            max(1, self.max_threads),
+            on_source_error=self.report_listing_failure,
+            on_work_error=self.report_listing_failure,
+        )
+
+    def report_listing_failure(self, error):
+        """Record a listing request that failed: the chain stops (#270).
+
+        The files already listed finish; the ones not yet attempted are
+        recorded as failed, so the next scrape() call lists again and gets
+        them. The scrape ends with completed_successfully=False and the
+        estimated reason as its stopped_reason.
+        """
+        # Step 1: a drifted page was already reported as drift (#268)
+        if isinstance(error, ListingFormatError):
+            return
+
+        # Step 2: the estimated reason
+        reason: Optional[str]
+        if isinstance(error, ChainTemporarilyDown):
+            reason = error.reason
+        else:
+            reason = self.temporary_reason(error, ErrorContext(LISTING))
+        stop_reason = f"{TEMPORARY_PREFIX}{reason}" if reason else "listing_failed"
+
+        # Step 3: record it, and stop the downloads still waiting
+        self.listing_failures.append(stop_reason)
+        Logger.error(
+            f"{LISTING_FAILED_MARKER} {self.chain.value} ({stop_reason}): "
+            f"{type(error).__name__}: {error}. The next scrape lists again."
+        )
+        guard = getattr(self, "chain_guard", None)
+        if guard is not None:
+            guard.stop(stop_reason, f"a listing request failed: {error}")
 
     def get_chain_id(self):
         """get the chain id as list"""

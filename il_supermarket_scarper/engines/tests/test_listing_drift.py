@@ -178,12 +178,17 @@ def _api_response(body):
     return response
 
 
+async def _one_branch(chain_id):  # pylint: disable=unused-argument
+    """getbranches answering with one branch."""
+    return [{"branch": 1}]
+
+
 class TestApiWebDrift(unittest.IsolatedAsyncioTestCase):
     """ApiWebEngine scrapers (laibcatalog: Victory new source and others)."""
 
     async def _names(self, tmp, body):
         scraper = VictoryNewSource(file_output=DiskFileOutput(storage_path=tmp))
-        scraper.get_branches = lambda chain_id: [{"branch": 1}]
+        scraper.get_branches = _one_branch
         scraper.session.get = MagicMock(return_value=_api_response(body))
         names = [
             entry.name
@@ -212,7 +217,7 @@ class TestApiWebDrift(unittest.IsolatedAsyncioTestCase):
         """A body that isn't JSON (e.g. an HTML error page) is drift."""
         with tempfile.TemporaryDirectory() as tmp:
             scraper = VictoryNewSource(file_output=DiskFileOutput(storage_path=tmp))
-            scraper.get_branches = lambda chain_id: [{"branch": 1}]
+            scraper.get_branches = _one_branch
             response = _api_response(None)
             response.json.side_effect = ValueError("Expecting value")
             scraper.session.get = MagicMock(return_value=response)

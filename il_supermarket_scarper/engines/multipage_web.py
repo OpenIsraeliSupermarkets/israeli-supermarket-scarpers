@@ -12,7 +12,6 @@ from il_supermarket_scarper.utils import (
     UnitSize,
     FilterState,
 )
-from il_supermarket_scarper.utils.core.async_work import stream_as_completed
 from .web import WebBase
 from .listing_check import ListingFormatError, check_listing
 
@@ -145,13 +144,8 @@ class MultiPageWeb(WebBase):
             Logger.info(f"Found {total_pages} pages")
             return self._pages_to_scrape(main_page_request, total_pages)
 
-        async for page_req in stream_as_completed(
-            roots,
-            resolve_root,
-            max(1, self.max_threads),
-            source_error_prefix="Error getting listing root URL",
-            work_error_prefix="Error resolving listing root",
-        ):
+        # A failed listing root is recorded, not just logged (#270)
+        async for page_req in self.stream_listing(roots, resolve_root):
             yield page_req
 
     async def _stream_page_queue(
@@ -177,13 +171,8 @@ class MultiPageWeb(WebBase):
                 random_selection=random_selection,
             )
 
-        async for entry in stream_as_completed(
-            page_source,
-            process_page,
-            max(1, self.max_threads),
-            source_error_prefix="Error reading listing page queue",
-            work_error_prefix="Error fetching listing page",
-        ):
+        # A failed listing page is recorded, not just logged (#270)
+        async for entry in self.stream_listing(page_source, process_page):
             yield entry
 
     async def generate_all_files(
