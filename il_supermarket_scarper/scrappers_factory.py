@@ -50,6 +50,7 @@ class ScraperFactory(Enum):
     YOHANANOF = all_scrappers.Yohananof  # מ. יוחננוף ובניו (1988) בע"מ
     ZOL_VEBEGADOL = all_scrappers.ZolVeBegadol  # זול ובגדול בע"מ
     WOLT = all_scrappers.Wolt  # וולט אופריישנס סרוויסס ישראל בע"מ
+    HAHISHOOK = all_scrappers.Hahishook  # החישוק (online shop, no law files)
 
     # === DEPRECATED SCRAPERS ===
     # Listed for reference; excluded from all_listed_scrappers() via DeprecatedScrapers.

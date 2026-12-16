@@ -48,6 +48,7 @@ class DumpFolderNames(Enum):
     YOHANANOF = "Yohananof"
     ZOL_VEBEGADOL = "ZolVeBegadol"
     WOLT = "Wolt"
+    HAHISHOOK = "Hahishook"
 
     @classmethod
     def is_valid_folder_name(cls, member):
