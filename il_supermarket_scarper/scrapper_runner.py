@@ -64,7 +64,7 @@ def _sleep(timeout_in_seconds, shutdown_flag):
     """Sleep in smaller chunks to check shutdown flag more frequently"""
     Logger.info(f"Sleeping for {timeout_in_seconds} seconds")
     sleep_chunk = min(1.0, timeout_in_seconds)
-    slept = 0
+    slept = 0.0
     while slept < timeout_in_seconds and not (shutdown_flag and shutdown_flag.value):
         time.sleep(sleep_chunk)
         slept += sleep_chunk
