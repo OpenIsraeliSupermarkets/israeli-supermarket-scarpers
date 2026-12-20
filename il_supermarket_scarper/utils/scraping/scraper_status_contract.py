@@ -4,7 +4,7 @@ import re
 
 from collections import defaultdict
 from datetime import datetime
-from typing import Any, Dict, List, Optional, Union
+from typing import Annotated, Any, Dict, List, Literal, Optional, Union
 from pydantic.networks import AnyUrl
 from pydantic import BaseModel, Field
 from pydantic_core import core_schema
@@ -14,7 +14,7 @@ from il_supermarket_scarper.utils.files.save_policy import SaveDecision
 from il_supermarket_scarper.utils.scraping.state import is_chain_source
 
 
-FILENAME_REGEX = re.compile(r"^[a-zA-Z0-9._-]+$")
+FILENAME_REGEX = re.compile(r"^[a-zA-Z0-9._/-]+$")
 ALLOWED_SAVE_DECISIONS = {decision.value for decision in SaveDecision}
 
 
@@ -37,8 +37,10 @@ class FileName(str):
             raise ValueError("Filename cannot be empty")
 
         name, value = value, value.replace("NULL", "")
-        if "/" in value or "\\" in value:
-            raise ValueError("Filename must not contain path separators")
+        # A path ("dumps/RamiLevy/Price...xml", as folder_content holds) is
+        # allowed; a Windows separator is not.
+        if "\\" in value:
+            raise ValueError("Filename must not contain a backslash")
         if not FILENAME_REGEX.match(value):
             raise ValueError("Filename contains invalid characters")
         if FileTypesFilters.get_type_from_file(value) is None:
@@ -54,7 +56,7 @@ class StartedStatus(BaseModel):
     """Status event when scraping starts."""
 
     task_id: str
-    status: str = "started"
+    status: Literal["started"] = "started"
     system_timestamp: Optional[datetime] = None
     limit: Optional[int] = None
     store_id: Optional[int] = None
@@ -68,7 +70,8 @@ class StartedStatus(BaseModel):
 class FolderSizeInfo(BaseModel):
     """Information about the size and contents of a folder."""
 
-    task_id: str
+    # log_folder_details() writes no task_id.
+    task_id: Optional[str] = None
     size: float
     unit: str
     folder: str
@@ -79,13 +82,29 @@ class EstimatedSizeStatus(BaseModel):
     """Status event when scraping is completed."""
 
     task_id: str
-    status: str = "estimated_size"
+    status: Literal["estimated_size"] = "estimated_size"
     system_timestamp: Optional[datetime] = None
     folder_size: Optional[FolderSizeInfo] = None
     completed_successfully: bool = True
     # Set when the chain's scrape was stopped early (#258): "budget_exceeded"
     # or "circuit_open". The files not attempted are recorded as failed.
     stopped_reason: Optional[str] = None
+
+
+class ListingFailedStatus(BaseModel):
+    """Status event when a listing request failed (#270).
+
+    The run's files are unknown, not zero. The run's estimated_size row ends
+    with completed_successfully=False and the same stopped_reason.
+    """
+
+    task_id: str
+    status: Literal["listing_failed"] = "listing_failed"
+    system_timestamp: Optional[datetime] = None
+    # "temporary:<reason>" or "listing_failed"
+    stopped_reason: str
+    error_type: Optional[str] = None
+    error_message: Optional[str] = None
 
 
 # -- Events Status --
@@ -167,9 +186,15 @@ class ScraperStatusOutput(BaseModel):
     - Special key "verified_downloads" contains the list of verified downloads
     """
 
-    global_status: List[Union[StartedStatus, EstimatedSizeStatus]] = Field(
-        default_factory=list
-    )
+    # Picked by "status": without it an estimated_size row whose folder_size
+    # failed validation was read as StartedStatus, dropping
+    # completed_successfully and stopped_reason.
+    global_status: List[
+        Annotated[
+            Union[StartedStatus, ListingFailedStatus, EstimatedSizeStatus],
+            Field(discriminator="status"),
+        ]
+    ] = Field(default_factory=list)
     events: List[Union[SawStatus, CollectedStatus, DownloadedStatus, FailedStatus]] = (
         Field(default_factory=list)
     )

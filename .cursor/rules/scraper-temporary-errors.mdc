@@ -55,7 +55,8 @@ retry (#270).
   `[]` in place of an error.
 - Listing requests run through `Engine.stream_listing`, so a failed request
   is recorded by `Engine.report_listing_failure` (log marker
-  `LISTING_FAILED`), never only logged.
+  `LISTING_FAILED`, and a `listing_failed` row in the status file's
+  `global_status` with `stopped_reason` and the error), never only logged.
 - An unknown error on a listing counts as temporary (`unknown`): ending one
   chain early costs one iteration, while reading it as empty loses files
   silently.

@@ -1,18 +1,24 @@
 """Status-contract validation: duplicate listing events are ok; two fails are not."""
 
+import json
+import os
+import tempfile
 import unittest
 from datetime import datetime, timedelta
 
 from il_supermarket_scarper.utils.scraping.scraper_status_contract import (
     CollectedStatus,
     DownloadedStatus,
+    EstimatedSizeStatus,
     FailedStatus,
     FileName,
+    ListingFailedStatus,
     SawStatus,
     ScraperStatusOutput,
     StartedStatus,
     VerifiedDownload,
 )
+from il_supermarket_scarper.utils.scraping.scraper_status import ScraperStatus
 
 FILE = "PromoFull7290058156016-019-502-20260907-054854"
 TASK = "task-1"
@@ -363,10 +369,61 @@ class TestScraperStatusContract(unittest.TestCase):
         )
         self.assertFalse(status.validate_file_status())
 
-    def test_filename_rejects_path_separators(self):
-        """FileName restores path-separator rejection."""
+    def test_filename_accepts_a_path(self):
+        """FileName takes a path, as folder_content holds full paths."""
+        path = "/usr/src/app/app_data/dumps/RamiLevy/" + FILE + ".xml"
+        self.assertEqual(FileName.validate(path), path)
+
+    def test_filename_rejects_a_backslash(self):
+        """FileName still rejects a Windows path separator."""
         with self.assertRaises(ValueError):
-            FileName.validate("PromoFull7290/bad-20260907-000001")
+            FileName.validate("PromoFull7290\\bad-20260907-000001")
+
+
+class TestStoppedRunKeepsItsReason(unittest.TestCase):
+    """A run stopped by a failed listing reads back as failed, not as 0 files."""
+
+    def test_estimated_size_row_keeps_stop_reason(self):
+        """The writer's estimated_size row reads back as EstimatedSizeStatus.
+
+        Before, folder_size from log_folder_details failed FolderSizeInfo
+        (no task_id, full paths), so the row was read as StartedStatus and
+        completed_successfully and stopped_reason were dropped.
+        """
+        with tempfile.TemporaryDirectory() as base:
+            dump = os.path.join(base, "dump")
+            os.makedirs(dump)
+            with open(os.path.join(dump, FILE + ".xml"), "w", encoding="utf-8") as f:
+                f.write("<root/>")
+            status = ScraperStatus("chain", status_path=os.path.join(base, "status"))
+            status.on_scraping_start(limit=None)
+            status.register_listing_failed(
+                "temporary:unknown", OSError(113, "No route to host")
+            )
+            status.on_scrape_completed(
+                dump,
+                completed_successfully=False,
+                stopped_reason="temporary:unknown",
+            )
+            # pylint: disable-next=protected-access
+            status_path = status.database._get_database_file_path()
+            with open(status_path, encoding="utf-8") as status_file:
+                output = ScraperStatusOutput(**json.load(status_file))
+
+        started, failed, completed = output.global_status
+        self.assertIsInstance(started, StartedStatus)
+        self.assertIsInstance(failed, ListingFailedStatus)
+        self.assertEqual(failed.stopped_reason, "temporary:unknown")
+        self.assertEqual(failed.error_type, "OSError")
+        self.assertIsInstance(completed, EstimatedSizeStatus)
+        self.assertFalse(completed.completed_successfully)
+        self.assertEqual(completed.stopped_reason, "temporary:unknown")
+        self.assertEqual(len(completed.folder_size.folder_content), 1)
+
+    def test_unknown_global_status_is_rejected(self):
+        """A global status the contract doesn't know fails loudly."""
+        with self.assertRaises(ValueError):
+            ScraperStatusOutput(global_status=[{"task_id": TASK, "status": "done"}])
 
 
 if __name__ == "__main__":
