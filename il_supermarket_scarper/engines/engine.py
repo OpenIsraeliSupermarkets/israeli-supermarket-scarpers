@@ -405,7 +405,6 @@ class Engine(ABC):  # pylint: disable=too-many-public-methods,too-many-instance-
                     f"No files to download for file files_types={files_types},"
                     f"limit={limit},store_id={store_id},when_date={when_date}"
                 )
-                return
 
         files_list = stream_to_list(state, intreable)
 
