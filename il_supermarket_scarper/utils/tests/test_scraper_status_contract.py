@@ -1,11 +1,15 @@
 """Status-contract validation: duplicate listing events are ok; two fails are not."""
 
+import json
+import os
+import tempfile
 import unittest
 from datetime import datetime, timedelta
 
 from il_supermarket_scarper.utils.scraping.scraper_status_contract import (
     CollectedStatus,
     DownloadedStatus,
+    EstimatedSizeStatus,
     FailedStatus,
     FileName,
     SawStatus,
@@ -13,6 +17,7 @@ from il_supermarket_scarper.utils.scraping.scraper_status_contract import (
     StartedStatus,
     VerifiedDownload,
 )
+from il_supermarket_scarper.utils.scraping.scraper_status import ScraperStatus
 
 FILE = "PromoFull7290058156016-019-502-20260907-054854"
 TASK = "task-1"
@@ -367,6 +372,46 @@ class TestScraperStatusContract(unittest.TestCase):
         """FileName restores path-separator rejection."""
         with self.assertRaises(ValueError):
             FileName.validate("PromoFull7290/bad-20260907-000001")
+
+
+class TestStoppedRunKeepsItsReason(unittest.TestCase):
+    """A run stopped by a failed listing keeps its reason when read back."""
+
+    def test_estimated_size_row_keeps_stop_reason(self):
+        """The writer's estimated_size row reads back as EstimatedSizeStatus.
+
+        Before, folder_size from log_folder_details failed FolderSizeInfo
+        (no task_id, full paths), so the row was read as StartedStatus and
+        completed_successfully and stopped_reason were dropped.
+        """
+        with tempfile.TemporaryDirectory() as base:
+            dump = os.path.join(base, "dump")
+            os.makedirs(dump)
+            with open(os.path.join(dump, FILE + ".xml"), "w", encoding="utf-8") as f:
+                f.write("<root/>")
+            status = ScraperStatus("chain", status_path=os.path.join(base, "status"))
+            status.on_scraping_start(limit=None)
+            status.on_scrape_completed(
+                dump,
+                completed_successfully=False,
+                stopped_reason="temporary:unknown",
+            )
+            # pylint: disable-next=protected-access
+            status_path = status.database._get_database_file_path()
+            with open(status_path, encoding="utf-8") as status_file:
+                output = ScraperStatusOutput(**json.load(status_file))
+
+        started, completed = output.global_status
+        self.assertIsInstance(started, StartedStatus)
+        self.assertIsInstance(completed, EstimatedSizeStatus)
+        self.assertFalse(completed.completed_successfully)
+        self.assertEqual(completed.stopped_reason, "temporary:unknown")
+        self.assertEqual(len(completed.folder_size.folder_content), 1)
+
+    def test_unknown_global_status_is_rejected(self):
+        """A global status other than started or estimated_size fails loudly."""
+        with self.assertRaises(ValueError):
+            ScraperStatusOutput(global_status=[{"task_id": TASK, "status": "done"}])
 
 
 if __name__ == "__main__":

@@ -4,7 +4,7 @@ import re
 
 from collections import defaultdict
 from datetime import datetime
-from typing import Any, Dict, List, Optional, Union
+from typing import Annotated, Any, Dict, List, Literal, Optional, Union
 from pydantic.networks import AnyUrl
 from pydantic import BaseModel, Field
 from pydantic_core import core_schema
@@ -54,7 +54,7 @@ class StartedStatus(BaseModel):
     """Status event when scraping starts."""
 
     task_id: str
-    status: str = "started"
+    status: Literal["started"] = "started"
     system_timestamp: Optional[datetime] = None
     limit: Optional[int] = None
     store_id: Optional[int] = None
@@ -68,18 +68,20 @@ class StartedStatus(BaseModel):
 class FolderSizeInfo(BaseModel):
     """Information about the size and contents of a folder."""
 
-    task_id: str
+    # log_folder_details() writes no task_id and full paths in
+    # folder_content, so neither may be required to be a bare file name.
+    task_id: Optional[str] = None
     size: float
     unit: str
     folder: str
-    folder_content: List[FileName] = Field(default_factory=list)
+    folder_content: List[str] = Field(default_factory=list)
 
 
 class EstimatedSizeStatus(BaseModel):
     """Status event when scraping is completed."""
 
     task_id: str
-    status: str = "estimated_size"
+    status: Literal["estimated_size"] = "estimated_size"
     system_timestamp: Optional[datetime] = None
     folder_size: Optional[FolderSizeInfo] = None
     completed_successfully: bool = True
@@ -167,9 +169,14 @@ class ScraperStatusOutput(BaseModel):
     - Special key "verified_downloads" contains the list of verified downloads
     """
 
-    global_status: List[Union[StartedStatus, EstimatedSizeStatus]] = Field(
-        default_factory=list
-    )
+    # Picked by "status": without it an estimated_size row whose folder_size
+    # failed validation was read as StartedStatus, dropping
+    # completed_successfully and stopped_reason.
+    global_status: List[
+        Annotated[
+            Union[StartedStatus, EstimatedSizeStatus], Field(discriminator="status")
+        ]
+    ] = Field(default_factory=list)
     events: List[Union[SawStatus, CollectedStatus, DownloadedStatus, FailedStatus]] = (
         Field(default_factory=list)
     )
