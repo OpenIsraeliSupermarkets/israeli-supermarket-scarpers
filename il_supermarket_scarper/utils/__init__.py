@@ -34,6 +34,7 @@ from .scraping.scraper_status_contract import (
     DownloadedStatus,
     FailedStatus,
     EstimatedSizeStatus,
+    ListingFailedStatus,
     SawStatus,
     VerifiedDownload,
     ScraperStatusOutput,

@@ -19,6 +19,7 @@ import requests
 
 from il_supermarket_scarper.engines.listing_check import ListingFormatError
 from il_supermarket_scarper.engines.tests.test_listing_drift import _OnePageWeb
+from il_supermarket_scarper.scrappers.ramilevy import RamiLevy
 from il_supermarket_scarper.scrappers.victory import VictoryNewSource
 from il_supermarket_scarper.utils import DiskFileOutput
 from il_supermarket_scarper.utils.network.connection import FtpFileMissingError
@@ -243,6 +244,12 @@ class TestLaibcatalogScrape(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(get.call_count, 1)
 
 
+def _this_run(scraper):
+    """The scraper's global_status rows for its last run only."""
+    rows = scraper.status.database.list_documents("global_status")
+    return [row for row in rows if row["task_id"] == scraper.status.task_id]
+
+
 class TestWebListingFailure(unittest.IsolatedAsyncioTestCase):
     """Every web engine: a listing URL that fails is recorded, not just logged.
 
@@ -264,6 +271,52 @@ class TestWebListingFailure(unittest.IsolatedAsyncioTestCase):
             kwargs = done.call_args.kwargs
             self.assertFalse(kwargs["completed_successfully"])
             self.assertEqual(kwargs["stopped_reason"], f"temporary:{CONNECTION_RESET}")
+
+    async def test_failed_listing_is_written_to_the_status_file(self):
+        """The status file gets a listing_failed row with the error, so the
+        run never reads as one that listed 0 files."""
+        with tempfile.TemporaryDirectory() as tmp:
+            scraper = _OnePageWeb(tmp, [])
+
+            async def reset(**request):  # pylint: disable=unused-argument
+                raise ConnectionResetError("reset by peer")
+
+            scraper.session_with_cookies_by_chain = reset
+            _ = [result async for result in scraper.scrape()]
+            rows = _this_run(scraper)
+
+        self.assertEqual(
+            [row["status"] for row in rows],
+            ["started", "listing_failed", "estimated_size"],
+        )
+        failed = rows[1]
+        self.assertEqual(failed["stopped_reason"], f"temporary:{CONNECTION_RESET}")
+        self.assertEqual(failed["error_type"], "ConnectionResetError")
+        self.assertIn("reset by peer", failed["error_message"])
+        self.assertFalse(rows[2]["completed_successfully"])
+
+
+class TestCerberusListingFailure(unittest.IsolatedAsyncioTestCase):
+    """The Dec 20 2026 outage: the Cerberus FTP host had no route."""
+
+    async def test_unreachable_ftp_host_writes_listing_failed(self):
+        """'No route to host' on the FTP login is a listing_failed row."""
+        unreachable = OSError(113, "No route to host")
+        with tempfile.TemporaryDirectory() as tmp, patch(
+            "il_supermarket_scarper.utils.network.connection._open_ftp_tls",
+            side_effect=unreachable,
+        ):
+            scraper = RamiLevy(file_output=DiskFileOutput(storage_path=tmp))
+            results = [result async for result in scraper.scrape()]
+            rows = _this_run(scraper)
+
+        self.assertEqual(results, [])
+        statuses = [row["status"] for row in rows]
+        self.assertEqual(statuses, ["started", "listing_failed", "estimated_size"])
+        self.assertEqual(rows[1]["stopped_reason"], f"temporary:{UNKNOWN}")
+        self.assertEqual(rows[1]["error_type"], "OSError")
+        self.assertIn("No route to host", rows[1]["error_message"])
+        self.assertFalse(rows[2]["completed_successfully"])
 
 
 if __name__ == "__main__":

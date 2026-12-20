@@ -12,6 +12,7 @@ from il_supermarket_scarper.utils.scraping.scraper_status_contract import (
     EstimatedSizeStatus,
     FailedStatus,
     FileName,
+    ListingFailedStatus,
     SawStatus,
     ScraperStatusOutput,
     StartedStatus,
@@ -375,7 +376,7 @@ class TestScraperStatusContract(unittest.TestCase):
 
 
 class TestStoppedRunKeepsItsReason(unittest.TestCase):
-    """A run stopped by a failed listing keeps its reason when read back."""
+    """A run stopped by a failed listing reads back as failed, not as 0 files."""
 
     def test_estimated_size_row_keeps_stop_reason(self):
         """The writer's estimated_size row reads back as EstimatedSizeStatus.
@@ -391,6 +392,9 @@ class TestStoppedRunKeepsItsReason(unittest.TestCase):
                 f.write("<root/>")
             status = ScraperStatus("chain", status_path=os.path.join(base, "status"))
             status.on_scraping_start(limit=None)
+            status.register_listing_failed(
+                "temporary:unknown", OSError(113, "No route to host")
+            )
             status.on_scrape_completed(
                 dump,
                 completed_successfully=False,
@@ -401,15 +405,18 @@ class TestStoppedRunKeepsItsReason(unittest.TestCase):
             with open(status_path, encoding="utf-8") as status_file:
                 output = ScraperStatusOutput(**json.load(status_file))
 
-        started, completed = output.global_status
+        started, failed, completed = output.global_status
         self.assertIsInstance(started, StartedStatus)
+        self.assertIsInstance(failed, ListingFailedStatus)
+        self.assertEqual(failed.stopped_reason, "temporary:unknown")
+        self.assertEqual(failed.error_type, "OSError")
         self.assertIsInstance(completed, EstimatedSizeStatus)
         self.assertFalse(completed.completed_successfully)
         self.assertEqual(completed.stopped_reason, "temporary:unknown")
         self.assertEqual(len(completed.folder_size.folder_content), 1)
 
     def test_unknown_global_status_is_rejected(self):
-        """A global status other than started or estimated_size fails loudly."""
+        """A global status the contract doesn't know fails loudly."""
         with self.assertRaises(ValueError):
             ScraperStatusOutput(global_status=[{"task_id": TASK, "status": "done"}])
 

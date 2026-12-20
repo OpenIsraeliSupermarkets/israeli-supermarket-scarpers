@@ -898,8 +898,10 @@ class Engine(ABC):  # pylint: disable=too-many-public-methods,too-many-instance-
             reason = self.temporary_reason(error, ErrorContext(LISTING))
         stop_reason = f"{TEMPORARY_PREFIX}{reason}" if reason else "listing_failed"
 
-        # Step 3: record it, and stop the downloads still waiting
+        # Step 3: record it in the log and the status file, and stop the
+        # downloads still waiting
         self.listing_failures.append(stop_reason)
+        self.status.register_listing_failed(stop_reason, error)
         Logger.error(
             f"{LISTING_FAILED_MARKER} {self.chain.value} ({stop_reason}): "
             f"{type(error).__name__}: {error}. The next scrape lists again."

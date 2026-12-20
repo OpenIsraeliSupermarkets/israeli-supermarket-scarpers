@@ -90,6 +90,22 @@ class EstimatedSizeStatus(BaseModel):
     stopped_reason: Optional[str] = None
 
 
+class ListingFailedStatus(BaseModel):
+    """Status event when a listing request failed (#270).
+
+    The run's files are unknown, not zero. The run's estimated_size row ends
+    with completed_successfully=False and the same stopped_reason.
+    """
+
+    task_id: str
+    status: Literal["listing_failed"] = "listing_failed"
+    system_timestamp: Optional[datetime] = None
+    # "temporary:<reason>" or "listing_failed"
+    stopped_reason: str
+    error_type: Optional[str] = None
+    error_message: Optional[str] = None
+
+
 # -- Events Status --
 class CollectedStatus(BaseModel):
     """Status event when file details are collected."""
@@ -174,7 +190,8 @@ class ScraperStatusOutput(BaseModel):
     # completed_successfully and stopped_reason.
     global_status: List[
         Annotated[
-            Union[StartedStatus, EstimatedSizeStatus], Field(discriminator="status")
+            Union[StartedStatus, ListingFailedStatus, EstimatedSizeStatus],
+            Field(discriminator="status"),
         ]
     ] = Field(default_factory=list)
     events: List[Union[SawStatus, CollectedStatus, DownloadedStatus, FailedStatus]] = (

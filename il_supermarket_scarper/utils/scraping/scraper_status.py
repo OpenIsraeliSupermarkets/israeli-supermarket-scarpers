@@ -22,6 +22,7 @@ class ScraperStatus:
     DOWNLOADED = "downloaded"
     FAILED = "failed"
     ESTIMATED_SIZE = "estimated_size"
+    LISTING_FAILED = "listing_failed"
 
     def __init__(
         self,
@@ -136,6 +137,21 @@ class ScraperStatus:
         finally:
             self.flush()
 
+    def register_listing_failed(self, stopped_reason: str, error):
+        """Report that a listing request failed, so the run's files are unknown.
+
+        Written at once, so a failed listing never reads as one with 0 files.
+        """
+        try:
+            self._insert_global_status(
+                ScraperStatus.LISTING_FAILED,
+                stopped_reason=stopped_reason,
+                error_type=type(error).__name__,
+                error_message=str(error),
+            )
+        finally:
+            self.flush()
+
     def register_download_fail(self, error, file_details):
         """report when the scraping in failed
 
@@ -158,7 +174,7 @@ class ScraperStatus:
         )
 
     def _insert_global_status(self, status, **additional_info):
-        """Insert a global status update (started, estimated_size)."""
+        """Insert a global status update (started, listing_failed, estimated_size)."""
         document = {
             "status": status,
             "system_timestamp": _now(),
