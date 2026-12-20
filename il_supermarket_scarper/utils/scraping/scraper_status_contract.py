@@ -14,7 +14,7 @@ from il_supermarket_scarper.utils.files.save_policy import SaveDecision
 from il_supermarket_scarper.utils.scraping.state import is_chain_source
 
 
-FILENAME_REGEX = re.compile(r"^[a-zA-Z0-9._-]+$")
+FILENAME_REGEX = re.compile(r"^[a-zA-Z0-9._/-]+$")
 ALLOWED_SAVE_DECISIONS = {decision.value for decision in SaveDecision}
 
 
@@ -37,8 +37,10 @@ class FileName(str):
             raise ValueError("Filename cannot be empty")
 
         name, value = value, value.replace("NULL", "")
-        if "/" in value or "\\" in value:
-            raise ValueError("Filename must not contain path separators")
+        # A path ("dumps/RamiLevy/Price...xml", as folder_content holds) is
+        # allowed; a Windows separator is not.
+        if "\\" in value:
+            raise ValueError("Filename must not contain a backslash")
         if not FILENAME_REGEX.match(value):
             raise ValueError("Filename contains invalid characters")
         if FileTypesFilters.get_type_from_file(value) is None:
@@ -68,13 +70,12 @@ class StartedStatus(BaseModel):
 class FolderSizeInfo(BaseModel):
     """Information about the size and contents of a folder."""
 
-    # log_folder_details() writes no task_id and full paths in
-    # folder_content, so neither may be required to be a bare file name.
+    # log_folder_details() writes no task_id.
     task_id: Optional[str] = None
     size: float
     unit: str
     folder: str
-    folder_content: List[str] = Field(default_factory=list)
+    folder_content: List[FileName] = Field(default_factory=list)
 
 
 class EstimatedSizeStatus(BaseModel):

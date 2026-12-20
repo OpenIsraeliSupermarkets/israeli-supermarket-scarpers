@@ -369,10 +369,15 @@ class TestScraperStatusContract(unittest.TestCase):
         )
         self.assertFalse(status.validate_file_status())
 
-    def test_filename_rejects_path_separators(self):
-        """FileName restores path-separator rejection."""
+    def test_filename_accepts_a_path(self):
+        """FileName takes a path, as folder_content holds full paths."""
+        path = "/usr/src/app/app_data/dumps/RamiLevy/" + FILE + ".xml"
+        self.assertEqual(FileName.validate(path), path)
+
+    def test_filename_rejects_a_backslash(self):
+        """FileName still rejects a Windows path separator."""
         with self.assertRaises(ValueError):
-            FileName.validate("PromoFull7290/bad-20260907-000001")
+            FileName.validate("PromoFull7290\\bad-20260907-000001")
 
 
 class TestStoppedRunKeepsItsReason(unittest.TestCase):
