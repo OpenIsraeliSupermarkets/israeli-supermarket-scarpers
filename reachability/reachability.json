@@ -1,16 +1,16 @@
 {
-  "generated_at": "2026-12-15T02:55:41.548472+02:00",
+  "generated_at": "2026-12-21T16:39:20.223698+02:00",
   "runners": {
     "outside": "GitHub-hosted ubuntu-24.04 runner",
     "israel": "self-hosted CI runner in Israel"
   },
   "total": 33,
   "counts": {
-    "outside_reachable": 26,
-    "israel_reachable": 30,
-    "works_everywhere": 26,
-    "geo_blocked": 4,
-    "fails_in_israel": 3,
+    "outside_reachable": 22,
+    "israel_reachable": 29,
+    "works_everywhere": 22,
+    "geo_blocked": 7,
+    "fails_in_israel": 4,
     "expected_empty": 0,
     "not_compared": 0
   },
@@ -20,13 +20,13 @@
       "outside": {
         "scraper": "BAREKET",
         "status": "reachable",
-        "seconds": 5.6,
+        "seconds": 3.7,
         "error": null
       },
       "israel": {
         "scraper": "BAREKET",
         "status": "reachable",
-        "seconds": 0.9,
+        "seconds": 0.8,
         "error": null
       },
       "verdict": "works_everywhere"
@@ -52,13 +52,13 @@
       "outside": {
         "scraper": "CITY_MARKET_KIRYATGAT",
         "status": "reachable",
-        "seconds": 4.8,
+        "seconds": 3.5,
         "error": null
       },
       "israel": {
         "scraper": "CITY_MARKET_KIRYATGAT",
         "status": "reachable",
-        "seconds": 0.9,
+        "seconds": 0.8,
         "error": null
       },
       "verdict": "works_everywhere"
@@ -68,13 +68,13 @@
       "outside": {
         "scraper": "CITY_MARKET_SHOPS",
         "status": "reachable",
-        "seconds": 14.5,
+        "seconds": 12.3,
         "error": null
       },
       "israel": {
         "scraper": "CITY_MARKET_SHOPS",
         "status": "reachable",
-        "seconds": 28.0,
+        "seconds": 8.2,
         "error": null
       },
       "verdict": "works_everywhere"
@@ -84,13 +84,13 @@
       "outside": {
         "scraper": "DOR_ALON",
         "status": "reachable",
-        "seconds": 7.4,
+        "seconds": 8.8,
         "error": null
       },
       "israel": {
         "scraper": "DOR_ALON",
         "status": "reachable",
-        "seconds": 1.0,
+        "seconds": 1.6,
         "error": null
       },
       "verdict": "works_everywhere"
@@ -100,13 +100,13 @@
       "outside": {
         "scraper": "GOOD_PHARM",
         "status": "reachable",
-        "seconds": 4.9,
+        "seconds": 3.5,
         "error": null
       },
       "israel": {
         "scraper": "GOOD_PHARM",
         "status": "reachable",
-        "seconds": 0.9,
+        "seconds": 0.8,
         "error": null
       },
       "verdict": "works_everywhere"
@@ -116,13 +116,13 @@
       "outside": {
         "scraper": "HAZI_HINAM",
         "status": "blocked",
-        "seconds": 14.4,
-        "error": "LISTING_FAILED HaziHinam (temporary:unknown): ConnectionError: Response for https://shop.hazi-hinam.co.il/Prices?d=2026-12-15&t=null&f=null, returned with status 403. The next scrape lists again."
+        "seconds": 14.2,
+        "error": "LISTING_FAILED HaziHinam (temporary:unknown): ConnectionError: Response for https://shop.hazi-hinam.co.il/Prices?d=2026-12-21&t=null&f=null, returned with status 403. The next scrape lists again."
       },
       "israel": {
         "scraper": "HAZI_HINAM",
         "status": "reachable",
-        "seconds": 3.1,
+        "seconds": 2.8,
         "error": null
       },
       "verdict": "geo_blocked"
@@ -132,29 +132,29 @@
       "outside": {
         "scraper": "HET_COHEN_NEW_SOURCE",
         "status": "error",
-        "seconds": 90.5,
+        "seconds": 90.7,
         "error": "LISTING_FAILED HetCohenNewSource (temporary:host_stalled): ChainTemporarilyDown: API /webapi/api/getbranches {'edi': '7290455000004'}: still failing after a longer retry (host_stalled). The next scrap"
       },
       "israel": {
         "scraper": "HET_COHEN_NEW_SOURCE",
-        "status": "no_files",
-        "seconds": 4.0,
+        "status": "reachable",
+        "seconds": 0.3,
         "error": null
       },
-      "verdict": "fails_in_israel"
+      "verdict": "geo_blocked"
     },
     {
       "scraper": "KESHET",
       "outside": {
         "scraper": "KESHET",
         "status": "reachable",
-        "seconds": 6.5,
+        "seconds": 8.6,
         "error": null
       },
       "israel": {
         "scraper": "KESHET",
         "status": "reachable",
-        "seconds": 0.4,
+        "seconds": 1.0,
         "error": null
       },
       "verdict": "works_everywhere"
@@ -164,13 +164,13 @@
       "outside": {
         "scraper": "KING_STORE",
         "status": "reachable",
-        "seconds": 4.7,
+        "seconds": 3.1,
         "error": null
       },
       "israel": {
         "scraper": "KING_STORE",
         "status": "reachable",
-        "seconds": 0.5,
+        "seconds": 0.3,
         "error": null
       },
       "verdict": "works_everywhere"
@@ -180,13 +180,13 @@
       "outside": {
         "scraper": "MAAYAN_2000",
         "status": "reachable",
-        "seconds": 4.4,
+        "seconds": 3.4,
         "error": null
       },
       "israel": {
         "scraper": "MAAYAN_2000",
         "status": "reachable",
-        "seconds": 0.6,
+        "seconds": 0.5,
         "error": null
       },
       "verdict": "works_everywhere"
@@ -196,16 +196,16 @@
       "outside": {
         "scraper": "MAHSANI_ASHUK_NEW_SOURCE",
         "status": "error",
-        "seconds": 90.8,
+        "seconds": 90.4,
         "error": "LISTING_FAILED MahsaniAShukNewSource (temporary:host_stalled): ChainTemporarilyDown: API /webapi/api/getbranches {'edi': '7290661400001'}: still failing after a longer retry (host_stalled). The next s"
       },
       "israel": {
         "scraper": "MAHSANI_ASHUK_NEW_SOURCE",
-        "status": "no_files",
-        "seconds": 17.2,
+        "status": "reachable",
+        "seconds": 0.6,
         "error": null
       },
-      "verdict": "fails_in_israel"
+      "verdict": "geo_blocked"
     },
     {
       "scraper": "NETIV_HASED",
@@ -213,12 +213,12 @@
         "scraper": "NETIV_HASED",
         "status": "blocked",
         "seconds": 14.5,
-        "error": "LISTING_FAILED NetivHased (temporary:unknown): ConnectionError: Response for https://app.netiv-hesed.com/?Date=2026-12-15, returned with status 403. The next scrape lists again."
+        "error": "LISTING_FAILED NetivHased (temporary:unknown): ConnectionError: Response for https://app.netiv-hesed.com/?Date=2026-12-19, returned with status 403. The next scrape lists again."
       },
       "israel": {
         "scraper": "NETIV_HASED",
         "status": "reachable",
-        "seconds": 2.5,
+        "seconds": 2.1,
         "error": null
       },
       "verdict": "geo_blocked"
@@ -228,13 +228,13 @@
       "outside": {
         "scraper": "MESHMAT_YOSEF_1",
         "status": "reachable",
-        "seconds": 1.0,
+        "seconds": 0.6,
         "error": null
       },
       "israel": {
         "scraper": "MESHMAT_YOSEF_1",
         "status": "reachable",
-        "seconds": 0.4,
+        "seconds": 2.4,
         "error": null
       },
       "verdict": "works_everywhere"
@@ -244,13 +244,13 @@
       "outside": {
         "scraper": "MESHMAT_YOSEF_2",
         "status": "reachable",
-        "seconds": 4.6,
+        "seconds": 3.5,
         "error": null
       },
       "israel": {
         "scraper": "MESHMAT_YOSEF_2",
         "status": "reachable",
-        "seconds": 1.8,
+        "seconds": 0.6,
         "error": null
       },
       "verdict": "works_everywhere"
@@ -260,13 +260,13 @@
       "outside": {
         "scraper": "OSHER_AD",
         "status": "reachable",
-        "seconds": 5.9,
+        "seconds": 7.6,
         "error": null
       },
       "israel": {
         "scraper": "OSHER_AD",
         "status": "reachable",
-        "seconds": 0.3,
+        "seconds": 1.6,
         "error": null
       },
       "verdict": "works_everywhere"
@@ -275,30 +275,30 @@
       "scraper": "POLIZER",
       "outside": {
         "scraper": "POLIZER",
-        "status": "reachable",
-        "seconds": 8.9,
+        "status": "no_files",
+        "seconds": 3.6,
         "error": null
       },
       "israel": {
         "scraper": "POLIZER",
-        "status": "reachable",
-        "seconds": 1.2,
+        "status": "no_files",
+        "seconds": 1.1,
         "error": null
       },
-      "verdict": "works_everywhere"
+      "verdict": "fails_in_israel"
     },
     {
       "scraper": "RAMI_LEVY",
       "outside": {
         "scraper": "RAMI_LEVY",
         "status": "reachable",
-        "seconds": 6.5,
+        "seconds": 7.3,
         "error": null
       },
       "israel": {
         "scraper": "RAMI_LEVY",
         "status": "reachable",
-        "seconds": 0.3,
+        "seconds": 0.6,
         "error": null
       },
       "verdict": "works_everywhere"
@@ -308,13 +308,13 @@
       "outside": {
         "scraper": "SALACH_DABACH",
         "status": "reachable",
-        "seconds": 9.1,
+        "seconds": 6.1,
         "error": null
       },
       "israel": {
         "scraper": "SALACH_DABACH",
         "status": "reachable",
-        "seconds": 1.1,
+        "seconds": 0.6,
         "error": null
       },
       "verdict": "works_everywhere"
@@ -324,13 +324,13 @@
       "outside": {
         "scraper": "SHEFA_BARCART_ASHEM",
         "status": "reachable",
-        "seconds": 4.7,
+        "seconds": 2.9,
         "error": null
       },
       "israel": {
         "scraper": "SHEFA_BARCART_ASHEM",
         "status": "reachable",
-        "seconds": 0.5,
+        "seconds": 0.4,
         "error": null
       },
       "verdict": "works_everywhere"
@@ -340,7 +340,7 @@
       "outside": {
         "scraper": "SHUFERSAL",
         "status": "reachable",
-        "seconds": 1.9,
+        "seconds": 1.1,
         "error": null
       },
       "israel": {
@@ -356,7 +356,7 @@
       "outside": {
         "scraper": "SHUK_AHIR",
         "status": "reachable",
-        "seconds": 4.5,
+        "seconds": 2.9,
         "error": null
       },
       "israel": {
@@ -371,24 +371,24 @@
       "scraper": "STOP_MARKET",
       "outside": {
         "scraper": "STOP_MARKET",
-        "status": "reachable",
-        "seconds": 9.6,
-        "error": null
+        "status": "error",
+        "seconds": 5.3,
+        "error": "LISTING_FAILED StopMarket (temporary:unknown): error_perm: 530 Not logged in. Username/password incorrect, user disabled, or user logged in too many times. The next scrape lists again."
       },
       "israel": {
         "scraper": "STOP_MARKET",
-        "status": "reachable",
-        "seconds": 1.1,
-        "error": null
+        "status": "error",
+        "seconds": 3.1,
+        "error": "LISTING_FAILED StopMarket (temporary:unknown): error_perm: 530 Not logged in. Username/password incorrect, user disabled, or user logged in too many times. The next scrape lists again."
       },
-      "verdict": "works_everywhere"
+      "verdict": "fails_in_israel"
     },
     {
       "scraper": "SUPER_PHARM",
       "outside": {
         "scraper": "SUPER_PHARM",
         "status": "error",
-        "seconds": 15.5,
+        "seconds": 15.2,
         "error": "LISTING_FAILED SuperPharm (temporary:unknown): ConnectionError: Response for http://prices.super-pharm.co.il/?, returned with status 247. The next scrape lists again."
       },
       "israel": {
@@ -403,30 +403,30 @@
       "scraper": "SUPER_YUDA",
       "outside": {
         "scraper": "SUPER_YUDA",
-        "status": "reachable",
-        "seconds": 6.8,
-        "error": null
+        "status": "error",
+        "seconds": 5.1,
+        "error": "LISTING_FAILED SuperYuda (temporary:unknown): error_perm: 530 Not logged in. Username/password incorrect, user disabled, or user logged in too many times. The next scrape lists again."
       },
       "israel": {
         "scraper": "SUPER_YUDA",
-        "status": "reachable",
-        "seconds": 0.5,
-        "error": null
+        "status": "error",
+        "seconds": 3.2,
+        "error": "LISTING_FAILED SuperYuda (temporary:unknown): error_perm: 530 Not logged in. Username/password incorrect, user disabled, or user logged in too many times. The next scrape lists again."
       },
-      "verdict": "works_everywhere"
+      "verdict": "fails_in_israel"
     },
     {
       "scraper": "SUPER_SAPIR",
       "outside": {
         "scraper": "SUPER_SAPIR",
         "status": "reachable",
-        "seconds": 4.4,
+        "seconds": 3.2,
         "error": null
       },
       "israel": {
         "scraper": "SUPER_SAPIR",
         "status": "reachable",
-        "seconds": 0.8,
+        "seconds": 0.4,
         "error": null
       },
       "verdict": "works_everywhere"
@@ -436,13 +436,13 @@
       "outside": {
         "scraper": "FRESH_MARKET_AND_SUPER_DOSH",
         "status": "reachable",
-        "seconds": 8.3,
+        "seconds": 11.1,
         "error": null
       },
       "israel": {
         "scraper": "FRESH_MARKET_AND_SUPER_DOSH",
         "status": "reachable",
-        "seconds": 1.1,
+        "seconds": 0.4,
         "error": null
       },
       "verdict": "works_everywhere"
@@ -452,13 +452,13 @@
       "outside": {
         "scraper": "TIV_TAAM",
         "status": "reachable",
-        "seconds": 9.8,
+        "seconds": 11.9,
         "error": null
       },
       "israel": {
         "scraper": "TIV_TAAM",
         "status": "reachable",
-        "seconds": 1.0,
+        "seconds": 0.6,
         "error": null
       },
       "verdict": "works_everywhere"
@@ -468,45 +468,45 @@
       "outside": {
         "scraper": "VICTORY_NEW_SOURCE",
         "status": "error",
-        "seconds": 90.2,
+        "seconds": 90.5,
         "error": "LISTING_FAILED VictoryNewSource (temporary:host_stalled): ChainTemporarilyDown: API /webapi/api/getbranches {'edi': '7290696200003'}: still failing after a longer retry (host_stalled). The next scrape"
       },
       "israel": {
         "scraper": "VICTORY_NEW_SOURCE",
-        "status": "no_files",
-        "seconds": 7.1,
+        "status": "reachable",
+        "seconds": 0.4,
         "error": null
       },
-      "verdict": "fails_in_israel"
+      "verdict": "geo_blocked"
     },
     {
       "scraper": "YELLOW",
       "outside": {
         "scraper": "YELLOW",
-        "status": "reachable",
-        "seconds": 6.6,
-        "error": null
+        "status": "error",
+        "seconds": 5.7,
+        "error": "LISTING_FAILED Yellow (temporary:unknown): error_perm: 530 Not logged in. Username/password incorrect, user disabled, or user logged in too many times. The next scrape lists again."
       },
       "israel": {
         "scraper": "YELLOW",
-        "status": "reachable",
-        "seconds": 0.4,
-        "error": null
+        "status": "error",
+        "seconds": 3.1,
+        "error": "LISTING_FAILED Yellow (temporary:unknown): error_perm: 530 Not logged in. Username/password incorrect, user disabled, or user logged in too many times. The next scrape lists again."
       },
-      "verdict": "works_everywhere"
+      "verdict": "fails_in_israel"
     },
     {
       "scraper": "YOHANANOF",
       "outside": {
         "scraper": "YOHANANOF",
         "status": "reachable",
-        "seconds": 7.0,
+        "seconds": 10.6,
         "error": null
       },
       "israel": {
         "scraper": "YOHANANOF",
         "status": "reachable",
-        "seconds": 0.9,
+        "seconds": 0.7,
         "error": null
       },
       "verdict": "works_everywhere"
@@ -516,13 +516,13 @@
       "outside": {
         "scraper": "ZOL_VEBEGADOL",
         "status": "reachable",
-        "seconds": 4.5,
+        "seconds": 3.1,
         "error": null
       },
       "israel": {
         "scraper": "ZOL_VEBEGADOL",
         "status": "reachable",
-        "seconds": 0.5,
+        "seconds": 0.4,
         "error": null
       },
       "verdict": "works_everywhere"
@@ -532,13 +532,13 @@
       "outside": {
         "scraper": "WOLT",
         "status": "reachable",
-        "seconds": 0.8,
+        "seconds": 0.6,
         "error": null
       },
       "israel": {
         "scraper": "WOLT",
         "status": "reachable",
-        "seconds": 0.6,
+        "seconds": 0.4,
         "error": null
       },
       "verdict": "works_everywhere"
