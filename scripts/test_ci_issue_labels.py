@@ -27,46 +27,81 @@ def _load_classifier():
 CLASSIFIER = _load_classifier()
 
 
+def _junit_xml(*cases: str) -> str:
+    body = "\n".join(cases)
+    return f'<?xml version="1.0" encoding="utf-8"?><testsuites><testsuite>{body}</testsuite></testsuites>'
+
+
+def _tc(classname: str, name: str, props: dict[str, str] | None = None, failed: bool = False) -> str:
+    props_xml = ""
+    if props:
+        inner = "".join(f'<property name="{k}" value="{v}"/>' for k, v in props.items())
+        props_xml = f"<properties>{inner}</properties>"
+    fail_xml = '<failure message="boom"/>' if failed else ""
+    return f'<testcase classname="{classname}" name="{name}">{props_xml}{fail_xml}</testcase>'
+
+
 class TestClassifyCiFailures(unittest.TestCase):
-    """Unit tests for pytest log classification."""
+    """Unit tests for JUnit XML classification (no magic-string log regexes)."""
 
     def test_gov_il_content_mismatch_is_drift(self):
-        log = """
-[gw0] [ 50%] FAILED tests/test_integration.py::test_update_date
-[gw0] [ 60%] PASSED il_supermarket_scarper/scrappers/tests/test_all.py::BareketTestCase::test_scrape_one
-_________________________________ test_update_date _________________________________
-E       AssertionError: gov il site changed
-FAILED tests/test_integration.py::test_update_date - AssertionError: gov il site changed
-"""
-        res = CLASSIFIER.classify_log(log)
+        xml = _junit_xml(
+            _tc(
+                "tests.test_integration",
+                "test_update_date",
+                props={"ci_group": "gov-il", "ci_kind": "gov-il", "ci_error_type": "AssertionError"},
+                failed=True,
+            ),
+            _tc(
+                "il_supermarket_scarper.scrappers.tests.test_all.BareketTestCase",
+                "test_scrape_one",
+                props={"ci_kind": "chain"},
+                failed=False,
+            ),
+        )
+        res = CLASSIFIER.classify_junit_xml(xml)
         self.assertFalse(res["gov_il_sync_passed"])
         self.assertEqual(len(res["failed"]), 1)
         self.assertEqual(res["failed"][0]["group"], "gov-il")
         self.assertEqual(res["failed"][0]["kind"], "gov-il-drift")
         self.assertEqual(res["passed"], ["BareketTestCase"])
 
-    def test_gov_il_timeout_502_is_down(self):
-        log = """
-[gw1] [ 98%] FAILED il_supermarket_scarper/utils/tests/test_status.py::test_status
-_________________________________ test_status __________________________________
-E           playwright._impl._errors.TimeoutError: Page.wait_for_selector: Timeout 90000ms exceeded.
-WARNING  Logger:logger.py:85 gov.il content API failed: 502 Server Error: Bad Gateway
-FAILED il_supermarket_scarper/utils/tests/test_status.py::test_status - TimeoutError
-"""
-        res = CLASSIFIER.classify_log(log)
+    def test_gov_il_unreachable_is_down(self):
+        xml = _junit_xml(
+            _tc(
+                "il_supermarket_scarper.utils.tests.test_status",
+                "test_status",
+                props={
+                    "ci_group": "gov-il",
+                    "ci_kind": "gov-il",
+                    "ci_error_type": "GovIlUnreachableError",
+                },
+                failed=True,
+            ),
+        )
+        res = CLASSIFIER.classify_junit_xml(xml)
         self.assertFalse(res["gov_il_sync_passed"])
         self.assertEqual(res["failed"][0]["group"], "gov-il")
         self.assertEqual(res["failed"][0]["kind"], "gov-il-down")
 
     def test_chain_listing_failed_vs_chain_website_and_other(self):
-        log = """
-[gw0] [ 10%] PASSED tests/test_integration.py::test_update_date
-[gw0] [ 20%] FAILED il_supermarket_scarper/scrappers/tests/test_all.py::StopMarketTestCase::test_scrape_one
-[gw0] [ 30%] FAILED il_supermarket_scarper/scrappers/tests/test_all.py::PolizerTestCase::test_scrape_store
-[gw0] [ 40%] FAILED tests/test_integration.py::test_scrapers_folders_match
-LISTING_FAILED StopMarket (temporary:unknown): error_perm: 530 Not logged in.
-"""
-        res = CLASSIFIER.classify_log(log)
+        xml = _junit_xml(
+            _tc("tests.test_integration", "test_update_date", props={"ci_group": "gov-il", "ci_kind": "gov-il"}),
+            _tc(
+                "il_supermarket_scarper.scrappers.tests.test_all.StopMarketTestCase",
+                "test_scrape_one",
+                props={"ci_kind": "chain", "ci_listing_failed": "true"},
+                failed=True,
+            ),
+            _tc(
+                "il_supermarket_scarper.scrappers.tests.test_all.PolizerTestCase",
+                "test_scrape_store",
+                props={"ci_kind": "chain"},
+                failed=True,
+            ),
+            _tc("tests.test_integration", "test_scrapers_folders_match", failed=True),
+        )
+        res = CLASSIFIER.classify_junit_xml(xml)
         self.assertTrue(res["gov_il_sync_passed"])
         by_group = {r["group"]: r for r in res["failed"]}
         self.assertEqual(by_group["StopMarketTestCase"]["kind"], "chain-listing-failed")
@@ -247,9 +282,11 @@ class TestCreateCiIssueShell(unittest.TestCase):
     def tearDown(self):
         self.tmp.cleanup()
 
-    def _run_sync(self, log_text: str, today: str, event: str = "schedule", extra_env=None):
+    def _run_sync(self, junit_xml: str, today: str, event: str = "schedule", extra_env=None):
+        junit_file = self.root / "junit.xml"
+        junit_file.write_text(junit_xml, encoding="utf-8")
         log_file = self.root / "pytest-log.txt"
-        log_file.write_text(log_text, encoding="utf-8")
+        log_file.write_text("sample log\n", encoding="utf-8")
         env = os.environ.copy()
         env.update(
             {
@@ -271,7 +308,7 @@ class TestCreateCiIssueShell(unittest.TestCase):
         if extra_env:
             env.update(extra_env)
         subprocess.run(
-            ["bash", str(SYNC_SCRIPT_PATH), str(log_file)],
+            ["bash", str(SYNC_SCRIPT_PATH), str(junit_file), str(log_file)],
             env=env,
             check=True,
             capture_output=True,
@@ -287,88 +324,109 @@ class TestCreateCiIssueShell(unittest.TestCase):
         return [json.loads(line) for line in self.webhook_file.read_text(encoding="utf-8").splitlines() if line]
 
     def test_listing_failed_promotes_on_day_2_and_respects_param(self):
-        log = (
-            "[gw0] [ 10%] FAILED il_supermarket_scarper/scrappers/tests/test_all.py::StopMarketTestCase::test_scrape_one\n"
-            "LISTING_FAILED StopMarket (temporary:unknown): 530\n"
+        xml = _junit_xml(
+            _tc(
+                "il_supermarket_scarper.scrappers.tests.test_all.StopMarketTestCase",
+                "test_scrape_one",
+                props={"ci_kind": "chain", "ci_listing_failed": "true"},
+                failed=True,
+            ),
         )
-        # Day 1 -> investigation, no webhook
-        self._run_sync(log, "2026-12-20")
+        self._run_sync(xml, "2026-12-20")
         iss = self._issues()[0]
         self.assertEqual({l["name"] for l in iss["labels"]}, {"automation", "investigation"})
         self.assertEqual(len(self._webhooks()), 0)
 
-        # Same day -> no increment, still investigation
-        self._run_sync(log, "2026-12-20")
+        self._run_sync(xml, "2026-12-20")
         iss = self._issues()[0]
         self.assertEqual({l["name"] for l in iss["labels"]}, {"automation", "investigation"})
         self.assertEqual(len(self._webhooks()), 0)
 
-        # workflow_dispatch on next day -> no increment
-        self._run_sync(log, "2026-12-21", event="workflow_dispatch")
+        self._run_sync(xml, "2026-12-21", event="workflow_dispatch")
         iss = self._issues()[0]
         self.assertEqual({l["name"] for l in iss["labels"]}, {"automation", "investigation"})
         self.assertEqual(len(self._webhooks()), 0)
 
-        # Day 2 scheduled -> promoted to error-at-the-source (no bug), webhook fires once
-        self._run_sync(log, "2026-12-21")
+        self._run_sync(xml, "2026-12-21")
         iss = self._issues()[0]
         self.assertEqual({l["name"] for l in iss["labels"]}, {"automation", "error-at-the-source"})
         self.assertEqual(len(self._webhooks()), 1)
 
-        # Day 3 scheduled -> already promoted, no duplicate webhook
-        self._run_sync(log, "2026-12-22")
+        self._run_sync(xml, "2026-12-22")
         self.assertEqual(len(self._webhooks()), 1)
 
     def test_chain_website_drift_promotes_on_day_3_and_resets_on_reopen(self):
-        fail_log = "[gw0] [ 10%] FAILED il_supermarket_scarper/scrappers/tests/test_all.py::PolizerTestCase::test_scrape_store\n"
-        pass_log = "[gw0] [ 10%] PASSED il_supermarket_scarper/scrappers/tests/test_all.py::PolizerTestCase::test_scrape_store\n"
+        fail_xml = _junit_xml(
+            _tc(
+                "il_supermarket_scarper.scrappers.tests.test_all.PolizerTestCase",
+                "test_scrape_store",
+                props={"ci_kind": "chain"},
+                failed=True,
+            ),
+        )
+        pass_xml = _junit_xml(
+            _tc(
+                "il_supermarket_scarper.scrappers.tests.test_all.PolizerTestCase",
+                "test_scrape_store",
+                props={"ci_kind": "chain"},
+                failed=False,
+            ),
+        )
 
-        self._run_sync(fail_log, "2026-12-20")
-        self._run_sync(fail_log, "2026-12-21")
+        self._run_sync(fail_xml, "2026-12-20")
+        self._run_sync(fail_xml, "2026-12-21")
         iss = self._issues()[0]
         self.assertEqual({l["name"] for l in iss["labels"]}, {"automation", "investigation"})
         self.assertEqual(len(self._webhooks()), 0)
 
-        self._run_sync(fail_log, "2026-12-22")
+        self._run_sync(fail_xml, "2026-12-22")
         iss = self._issues()[0]
         self.assertEqual({l["name"] for l in iss["labels"]}, {"automation", "bug", "chain-website-drift"})
         self.assertEqual(len(self._webhooks()), 1)
 
-        # Passing closes it
-        self._run_sync(pass_log, "2026-12-23")
+        self._run_sync(pass_xml, "2026-12-23")
         iss = self._issues()[0]
         self.assertEqual(iss["state"], "closed")
 
-        # Reopen starts back at investigation, no webhook
-        self._run_sync(fail_log, "2026-12-24")
+        self._run_sync(fail_xml, "2026-12-24")
         iss = self._issues()[0]
         self.assertEqual(iss["state"], "open")
         self.assertEqual({l["name"] for l in iss["labels"]}, {"automation", "investigation"})
         self.assertEqual(len(self._webhooks()), 1)
 
     def test_gov_il_drift_is_immediate(self):
-        log = (
-            "[gw0] [ 10%] FAILED tests/test_integration.py::test_update_date\n"
-            "_________________________________ test_update_date _________________________________\n"
-            "E       AssertionError: gov il site changed\n"
+        xml = _junit_xml(
+            _tc(
+                "tests.test_integration",
+                "test_update_date",
+                props={"ci_group": "gov-il", "ci_kind": "gov-il", "ci_error_type": "AssertionError"},
+                failed=True,
+            ),
         )
-        self._run_sync(log, "2026-12-20")
+        self._run_sync(xml, "2026-12-20")
         iss = self._issues()[0]
         self.assertEqual({l["name"] for l in iss["labels"]}, {"automation", "bug", "gov-il-drift"})
         self.assertEqual(len(self._webhooks()), 1)
 
-    def test_gov_il_down_promotes_on_day_3_and_param_override(self):
-        log = (
-            "[gw1] [ 98%] FAILED il_supermarket_scarper/utils/tests/test_status.py::test_status\n"
-            "_________________________________ test_status __________________________________\n"
-            "E           TimeoutError: Page.wait_for_selector: Timeout 90000ms exceeded.\n"
+    def test_gov_il_down_promotes_with_param_override(self):
+        xml = _junit_xml(
+            _tc(
+                "il_supermarket_scarper.utils.tests.test_status",
+                "test_status",
+                props={
+                    "ci_group": "gov-il",
+                    "ci_kind": "gov-il",
+                    "ci_error_type": "GovIlUnreachableError",
+                },
+                failed=True,
+            ),
         )
-        self._run_sync(log, "2026-12-20", extra_env={"CI_GOV_IL_DOWN_DAYS": "2"})
+        self._run_sync(xml, "2026-12-20", extra_env={"CI_GOV_IL_DOWN_DAYS": "2"})
         iss = self._issues()[0]
         self.assertEqual({l["name"] for l in iss["labels"]}, {"automation", "investigation"})
         self.assertEqual(len(self._webhooks()), 0)
 
-        self._run_sync(log, "2026-12-21", extra_env={"CI_GOV_IL_DOWN_DAYS": "2"})
+        self._run_sync(xml, "2026-12-21", extra_env={"CI_GOV_IL_DOWN_DAYS": "2"})
         iss = self._issues()[0]
         self.assertEqual({l["name"] for l in iss["labels"]}, {"automation", "gov-il-down"})
         self.assertEqual(len(self._webhooks()), 1)

@@ -1,4 +1,5 @@
 import datetime
+import pytest
 from il_supermarket_scarper.utils.scraping.status import (
     get_status,
     get_status_date,
@@ -18,6 +19,7 @@ def test_scrapers_folders_match():
     assert set(scrapers_keys) <= set(active_folders)
 
 
+@pytest.mark.gov_il
 @disable_when_outside_israel
 def test_scrapers_are_updated():
     """test the number of scrapers are the same as listed at the gov.il site"""
@@ -27,6 +29,7 @@ def test_scrapers_are_updated():
     assert num_of_scarper_listed == num_of_scarper_on_gov_site
 
 
+@pytest.mark.gov_il
 @disable_when_outside_israel
 def test_update_date():
     """test date the site update"""

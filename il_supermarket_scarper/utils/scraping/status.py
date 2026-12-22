@@ -13,13 +13,24 @@ from il_supermarket_scarper.utils.network.connection import (
 )
 
 
+class GovIlUnreachableError(RuntimeError):
+    """Raised when the live gov.il CPFTA page cannot be fetched or rendered."""
+
+
 def get_statue_page(extraction_type, source="gov.il"):
     """fetch the gov.il site"""
     url = "https://www.gov.il/he/pages/cpfta_prices_regulations"
     # Create a handle, page, to handle the contents of the website
 
     if source == "gov.il":
-        return get_from_latast_webpage(url, extraction_type=extraction_type)
+        try:
+            return get_from_latast_webpage(url, extraction_type=extraction_type)
+        except GovIlUnreachableError:
+            raise
+        except Exception as err:
+            raise GovIlUnreachableError(
+                f"Failed to fetch gov.il CPFTA page: {type(err).__name__}: {err}"
+            ) from err
     if source == "cache":
         return get_from_webpage(get_cached_page(), extraction_type=extraction_type)
     raise ValueError(f"source '{source}' is not valid.")

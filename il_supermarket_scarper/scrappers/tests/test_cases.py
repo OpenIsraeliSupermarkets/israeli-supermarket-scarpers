@@ -7,6 +7,7 @@ import uuid
 import json
 import xml.etree.ElementTree as ET
 from datetime import timedelta
+import pytest
 from lxml import etree
 from il_supermarket_scarper.utils import (
     FileTypesFilters,
@@ -58,6 +59,7 @@ def make_test_case(scraper_enum, store_id, many_files=3):
     chains whose portal publishes fewer files.
     """
 
+    @pytest.mark.chain
     class TestScapers(unittest.IsolatedAsyncioTestCase):
         """class with all the tests for scraper"""
 
@@ -65,6 +67,7 @@ def make_test_case(scraper_enum, store_id, many_files=3):
             super().__init__(name)
             self.scraper_enum = scraper_enum
             self.folder_name = "temp"
+            self._ci_listing_failed = False
 
         def _delete_folder_and_sub_folder(self, download_path):
             """delete a folder and all sub-folder"""
@@ -253,6 +256,8 @@ def make_test_case(scraper_enum, store_id, many_files=3):
 
                 async for _ in scraper.scrape(**kwarg):
                     pass
+                if scraper.listing_failures:
+                    self._ci_listing_failed = True
 
                 # Write queued files to disk for validation
                 os.makedirs(storage_path, exist_ok=True)
@@ -341,6 +346,8 @@ def make_test_case(scraper_enum, store_id, many_files=3):
                         )
                     }
                 finally:
+                    if scraper.listing_failures:
+                        self._ci_listing_failed = True
                     if os.path.exists(scraper.assigned_cookie):
                         os.remove(scraper.assigned_cookie)
 

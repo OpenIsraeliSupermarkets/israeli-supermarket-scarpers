@@ -45,7 +45,10 @@ jobs:
         continue-on-error: true
         run: |
           set -o pipefail
+          mkdir -p test-results
           docker run --rm --name scraper-test-run \
+            -v "$PWD/test-results:/results" \
+            -e PYTEST_ADDOPTS="--junitxml=/results/junit.xml" \
             -e DISABLED_SCRAPPERS="${{ env.DISABLED_SCRAPPERS }}" \
             erlichsefi/israeli-supermarket-scarpers:test 2>&1 | tee pytest-log.txt
       - name: Docker builder prune
@@ -75,7 +78,9 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: pytest-log
-          path: pytest-log.txt
+          path: |
+            pytest-log.txt
+            test-results/junit.xml
           if-no-files-found: warn
       - name: Fail job if pytest failed
         if: steps.test_result.outputs.failed == 'true'
@@ -116,7 +121,7 @@ jobs:
           CURSOR_WEBHOOK_SECRET: ${{ secrets.CURSOR_WEBHOOK_SECRET }}
         run: |
           chmod +x .github/scripts/create_ci_issue.sh
-          .github/scripts/create_ci_issue.sh pytest-log.txt
+          .github/scripts/create_ci_issue.sh test-results/junit.xml pytest-log.txt
 
   weekend-weekly-release:
     needs: build

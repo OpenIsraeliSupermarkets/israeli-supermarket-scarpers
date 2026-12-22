@@ -9,10 +9,11 @@
 #           CI_LISTING_FAILED_DAYS (default 2), CI_CHAIN_DRIFT_DAYS (default 3),
 #           CI_GOV_IL_DOWN_DAYS (default 3), CI_TODAY_IL (default Israel YYYY-MM-DD),
 #           CURSOR_MAINTAINER_WEBHOOK, CURSOR_WEBHOOK_SECRET
-# Args: <pytest-log-file>
+# Args: <junit-xml-file> [pytest-log-file]
 set -euo pipefail
 
-LOG_FILE="${1:-pytest-log.txt}"
+JUNIT_FILE="${1:-junit.xml}"
+LOG_FILE="${2:-pytest-log.txt}"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 RUN_URL="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
 SHORT_SHA="${GITHUB_SHA:0:7}"
@@ -25,9 +26,9 @@ MAX_LEN=60000
 
 MANAGED_LABELS="bug investigation gov-il-drift gov-il-down chain-website-drift error-at-the-source"
 
-[ -f "$LOG_FILE" ] || { echo "No pytest log; nothing to sync."; exit 0; }
+[ -f "$JUNIT_FILE" ] || { echo "No JUnit XML report; nothing to sync."; exit 0; }
 
-CLASSIFIED=$(python3 "${SCRIPT_DIR}/classify_ci_failures.py" "$LOG_FILE")
+CLASSIFIED=$(python3 "${SCRIPT_DIR}/classify_ci_failures.py" "$JUNIT_FILE")
 
 gh label create automation -c "0E8A16" -d "Automation" 2>/dev/null || true
 gh label create bug -c "d73a4a" -d "Bug" 2>/dev/null || true
@@ -276,7 +277,10 @@ ${TESTS}
     continue
   fi
 
-  LOG_CONTENT=$(grep -F "$GROUP" "$LOG_FILE" | grep -vE '^\[gw[0-9]+\] \[ *[0-9]+%\] PASSED' | tail -c "$MAX_LEN" || true)
+  LOG_CONTENT=""
+  if [ -f "$LOG_FILE" ]; then
+    LOG_CONTENT=$(grep -F "$GROUP" "$LOG_FILE" | grep -vE '^\[gw[0-9]+\] \[ *[0-9]+%\] PASSED' | tail -c "$MAX_LEN" || true)
+  fi
   BODY_FILE=$(mktemp)
   {
     echo "$MARKER"

@@ -1,6 +1,6 @@
 # CI Issue Labels
 
-Scheduled runs of [`.github/workflows/test-suite.yml`](workflows/test-suite.yml) sync one GitHub issue per failing test group via [`.github/scripts/create_ci_issue.sh`](scripts/create_ci_issue.sh) and [`.github/scripts/classify_ci_failures.py`](scripts/classify_ci_failures.py).
+Scheduled runs of [`.github/workflows/test-suite.yml`](workflows/test-suite.yml) emit structured JUnit XML via pytest markers (`@pytest.mark.gov_il`, `@pytest.mark.chain`), `GovIlUnreachableError`, and `conftest.py` properties, then sync one GitHub issue per failing test group via [`.github/scripts/create_ci_issue.sh`](scripts/create_ci_issue.sh) and [`.github/scripts/classify_ci_failures.py`](scripts/classify_ci_failures.py).
 
 Every CI-managed issue carries the `automation` label.
 
