@@ -51,6 +51,7 @@ from il_supermarket_scarper.utils.files.save_policy import SavePolicy
 from il_supermarket_scarper.utils.files.verified_downloads import VerifiedDownloads
 from il_supermarket_scarper.utils.scraping.temporary_errors import (
     LISTING,
+    NO_PATIENT_RETRY,
     TEMPORARY_PREFIX,
     ChainTemporarilyDown,
     ErrorContext,
@@ -850,6 +851,9 @@ class Engine(ABC):  # pylint: disable=too-many-public-methods,too-many-instance-
             reason = self.temporary_reason(error, ErrorContext(step))
             if reason is None:
                 raise
+            # A refused login gets the same answer a minute later (#284)
+            if reason in NO_PATIENT_RETRY:
+                raise ChainTemporarilyDown(reason, where) from error
             longer = timeout * patience_factor()
             Logger.warning(
                 f"{self.chain.value}: {where}: temporary error ({reason}): "

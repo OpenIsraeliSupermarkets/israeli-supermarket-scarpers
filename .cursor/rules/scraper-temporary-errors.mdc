@@ -17,6 +17,7 @@ retry (#270).
 1. The normal attempt, with the normal timeout.
 2. `Engine.temporary_reason(error, context)` returns a reason: one more
    attempt with `SCRAPER_PATIENCE_FACTOR` (default 2) times the timeout.
+   A reason in `NO_PATIENT_RETRY` (`auth_rejected`) skips that attempt.
    It returns `None`: the error is raised as it is (today's handling).
 3. Still failing: `ChainTemporarilyDown(reason)`. The chain ends with
    `completed_successfully=False` and `stopped_reason="temporary:<reason>"`.
@@ -39,6 +40,7 @@ retry (#270).
 | laibcatalog (Victory, Het Cohen, Mahsani new sources) | timeout at minute :55 to :10 | any | temporary | `publishing_window` | stall 09:59:53-10:04:12 Israel, 2026-12-09; prod `RemoteDisconnected` 2026-12-08 23:39 UTC |
 | all | reset, `RemoteDisconnected`, connection error | any | temporary | `connection_reset` | binaprojects bursts, prod 2026-12-08 10:26-10:43 UTC |
 | all | HTTP 5xx | any | temporary | `server_error` | |
+| all FTP (publishedprices) | FTP 530 (login refused) on a listing | listing | temporary, no patient retry | `auth_rejected` | Stop Market, Super Yuda `530 Not logged in`, 2026-12-20 to 12-22 (#284) |
 | all | HTTP 429; HTTP 403 on a listing (WAF rate limit) | listing / any | temporary | `throttled` | |
 | Cerberus FTP | FTP 4xx reply (426, 451) | any | temporary | `server_busy` | prod `error_temp 426`, retried OK |
 | Super-Pharm | HTTP 491 on download bursts | download | temporary | (wget fallback recovers it) | 381 of 381 recovered on staging |

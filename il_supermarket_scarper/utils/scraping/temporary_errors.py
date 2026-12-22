@@ -8,7 +8,8 @@ same request will work a few minutes later.
 What the engine does with one (Engine.call_with_patience):
 
 1. The normal attempt, with the normal timeout.
-2. A temporary error: one more attempt, with a longer timeout.
+2. A temporary error: one more attempt, with a longer timeout. A reason in
+   ``NO_PATIENT_RETRY`` (a refused FTP login) skips this attempt.
 3. Still failing: the chain stops for this iteration, recorded as failed with
    the estimated reason (``temporary:<reason>``). The next scrape() call is the
    retry. Nothing waits for minutes inside the run.
@@ -24,7 +25,7 @@ import datetime
 import os
 import socket
 from dataclasses import dataclass, field
-from ftplib import error_temp
+from ftplib import error_perm, error_temp
 from http.client import RemoteDisconnected
 from typing import Iterator, Optional
 
@@ -51,7 +52,12 @@ SERVER_ERROR = "server_error"  # HTTP 5xx
 THROTTLED = "throttled"  # HTTP 429, or 403 on a listing (a WAF rate limit)
 SERVER_BUSY = "server_busy"  # FTP 4xx reply (Cerberus 426, 451)
 PUBLISHING_WINDOW = "publishing_window"  # host stalls while it publishes
+AUTH_REJECTED = "auth_rejected"  # FTP 530 on a listing: the login was refused
 UNKNOWN = "unknown"  # a listing failed and we don't know why
+
+# Reasons that skip the longer retry: asking again a minute later gets the
+# same answer, so the next scrape() call is the only retry (#284)
+NO_PATIENT_RETRY = frozenset({AUTH_REJECTED})
 
 # The prefix of a stop reason that comes from a temporary error
 TEMPORARY_PREFIX = "temporary:"
@@ -112,6 +118,12 @@ def _is_about_the_file(error, step) -> bool:
     return status_code_of(error) in permanent
 
 
+def _is_login_refused(error) -> bool:
+    """True for an FTP 530 reply: the server refused the login (wrong or
+    changed password, disabled user, or too many logins at once)."""
+    return isinstance(error, error_perm) and str(error).strip().startswith("530")
+
+
 def _shared_reason(error, step) -> Optional[str]:
     """The reason one error in the chain gives, or None if it gives none."""
     # The server didn't answer in time
@@ -141,6 +153,9 @@ def _shared_reason(error, step) -> Optional[str]:
     # The FTP server said "try again later" (4xx reply)
     if isinstance(error, error_temp):
         return SERVER_BUSY
+    # The FTP server refused the login on a listing (#284)
+    if step == LISTING and _is_login_refused(error):
+        return AUTH_REJECTED
     # The HTTP server said "too many requests" or "I'm in trouble"
     status = status_code_of(error)
     if status == 429 or (status == 403 and step == LISTING):
@@ -161,7 +176,8 @@ def default_temporary_reason(error, context: ErrorContext) -> Optional[str]:
     if any(_is_about_the_file(e, context.step) for e in errors):
         return None
 
-    # Step 2: timeouts, resets, 5xx, 429, FTP 4xx are temporary
+    # Step 2: timeouts, resets, 5xx, 429, FTP 4xx and a refused FTP login
+    # on a listing are temporary
     for e in errors:
         reason = _shared_reason(e, context.step)
         if reason:
