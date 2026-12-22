@@ -270,8 +270,8 @@ def test_login_details_include_credentials_when_set():
 
     ftp_with_password = _login_details_for("YELLOW")
     assert ftp_with_password.url == "ftp://url.retail.publishedprices.co.il/"
-    assert ftp_with_password.username == "Paz_bo"
-    assert ftp_with_password.password == "paz468"
+    assert ftp_with_password.username == "Paz"
+    assert ftp_with_password.password == "lfpQ5@b"
 
 
 def test_meshnat_yosef_promo_empty_for_any_promo_only_request():

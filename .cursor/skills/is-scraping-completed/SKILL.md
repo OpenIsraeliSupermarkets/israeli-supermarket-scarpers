@@ -176,7 +176,7 @@ Encoded for BAREKET in `scripts/validate_ui_vs_scraper.py` → `UIEngine.BAREKET
 | Step | Action |
 |---|---|
 | Access | FTP `url.retail.publishedprices.co.il` with chain user (password usually empty) |
-| Listing | Directory listing at `/` or path like `/Yuda` — **no XPath** |
+| Listing | Directory listing at `/` — **no XPath** |
 | Note | “UI” here is the FTP directory a user would browse with an FTP client |
 
 ---

@@ -11,7 +11,7 @@ class Yellow(Cerberus):
             chain_id="7290644700005",
             file_output=file_output,
             status_database=status_database,
-            ftp_username="Paz_bo",
-            ftp_password="paz468",
+            ftp_username="Paz",
+            ftp_password="lfpQ5@b",
             max_threads=10,
         )

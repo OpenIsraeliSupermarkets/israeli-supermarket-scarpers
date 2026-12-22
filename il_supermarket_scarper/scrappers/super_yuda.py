@@ -10,8 +10,7 @@ class SuperYuda(Cerberus):
             chain=DumpFolderNames.SUPER_YUDA,
             chain_id=["7290058198450", "7290058177776"],
             ftp_username="yuda_ho",
-            ftp_password="Yud@147",
-            ftp_path="/Yuda",
+            ftp_password="QBC49ut",
             file_output=file_output,
             status_database=status_database,
         )

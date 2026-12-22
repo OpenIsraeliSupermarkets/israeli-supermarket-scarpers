@@ -31,4 +31,4 @@ def test_scrapers_are_updated():
 def test_update_date():
     """test date the site update"""
     date = get_status_date()
-    assert date.date() == datetime.datetime(2026, 8, 12).date(), "gov il site changed"
+    assert date.date() == datetime.datetime(2026, 12, 22).date(), "gov il site changed"

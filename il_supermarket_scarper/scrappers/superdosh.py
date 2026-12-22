@@ -12,4 +12,5 @@ class FreshMarketAndSuperDosh(Cerberus):
             file_output=file_output,
             status_database=status_database,
             ftp_username="freshmarket",
+            ftp_password="0nhzR8e",
         )
