@@ -247,7 +247,7 @@ SKILL_FALLBACK_LINKS: List[Dict[str, Any]] = [
         "engine": "Cerberus",
         "href": "ftp://url.retail.publishedprices.co.il/",
         "ftp_user": "yuda_ho",
-        "ftp_path": "/Yuda",
+        "ftp_path": "/",
     },
     {
         "scraper": "TIV_TAAM",
