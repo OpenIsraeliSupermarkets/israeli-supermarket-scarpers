@@ -124,6 +124,14 @@ def _is_login_refused(error) -> bool:
     return isinstance(error, error_perm) and str(error).strip().startswith("530")
 
 
+def _ftp_login_reason(error, step) -> Optional[str]:
+    """AUTH_REJECTED when the FTP server refused the login on a listing
+    (#284), or None."""
+    if step == LISTING and _is_login_refused(error):
+        return AUTH_REJECTED
+    return None
+
+
 def _shared_reason(error, step) -> Optional[str]:
     """The reason one error in the chain gives, or None if it gives none."""
     # The server didn't answer in time
@@ -153,9 +161,6 @@ def _shared_reason(error, step) -> Optional[str]:
     # The FTP server said "try again later" (4xx reply)
     if isinstance(error, error_temp):
         return SERVER_BUSY
-    # The FTP server refused the login on a listing (#284)
-    if step == LISTING and _is_login_refused(error):
-        return AUTH_REJECTED
     # The HTTP server said "too many requests" or "I'm in trouble"
     status = status_code_of(error)
     if status == 429 or (status == 403 and step == LISTING):
@@ -179,7 +184,7 @@ def default_temporary_reason(error, context: ErrorContext) -> Optional[str]:
     # Step 2: timeouts, resets, 5xx, 429, FTP 4xx and a refused FTP login
     # on a listing are temporary
     for e in errors:
-        reason = _shared_reason(e, context.step)
+        reason = _shared_reason(e, context.step) or _ftp_login_reason(e, context.step)
         if reason:
             return reason
 
