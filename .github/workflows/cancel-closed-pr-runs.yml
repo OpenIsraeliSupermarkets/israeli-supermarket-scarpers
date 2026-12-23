@@ -1,0 +1,39 @@
+name: Cancel CI for closed PRs
+
+# When a PR is merged or closed, cancel its PR runs that are still queued or
+# running, so they stop holding a runner (the self-hosted one included).
+# Only runs started by a pull_request event from this PR's branch are touched.
+# Runs on main after the merge (push events) are never cancelled.
+#
+# pull_request_target runs this file from the base branch and checks out no PR
+# code, so the token can cancel runs even for PRs opened from forks.
+
+on:
+  pull_request_target:
+    types: [closed]
+
+permissions:
+  actions: write
+
+jobs:
+  cancel:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Cancel this PR's queued and running runs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          for status in queued in_progress waiting requested pending; do
+            gh api --paginate "repos/$REPO/actions/runs?event=pull_request&status=$status&per_page=100" \
+              --jq '.workflow_runs[] | select(.head_branch == env.HEAD_REF and .head_repository.full_name == env.HEAD_REPO) | .id'
+          done | sort -u | while read -r id; do
+            echo "Cancelling run $id for PR #$PR_NUMBER"
+            gh api -X POST "repos/$REPO/actions/runs/$id/cancel" > /dev/null \
+              || echo "Could not cancel run $id (it may have just finished)"
+          done
