@@ -10,7 +10,7 @@ import datetime
 import socket
 import tempfile
 import unittest
-from ftplib import error_temp
+from ftplib import error_perm, error_temp
 from http.client import RemoteDisconnected
 from unittest.mock import MagicMock, patch
 
@@ -24,6 +24,7 @@ from il_supermarket_scarper.scrappers.victory import VictoryNewSource
 from il_supermarket_scarper.utils import DiskFileOutput
 from il_supermarket_scarper.utils.network.connection import FtpFileMissingError
 from il_supermarket_scarper.utils.scraping.temporary_errors import (
+    AUTH_REJECTED,
     CONNECTION_RESET,
     DOWNLOAD,
     HOST_STALLED,
@@ -33,11 +34,16 @@ from il_supermarket_scarper.utils.scraping.temporary_errors import (
     SERVER_ERROR,
     THROTTLED,
     UNKNOWN,
+    ChainTemporarilyDown,
     ErrorContext,
     default_temporary_reason,
 )
 
 ISRAEL = pytz.timezone("Asia/Jerusalem")
+REFUSED_LOGIN = (
+    "530 Not logged in. Username/password incorrect, user disabled, "
+    "or user logged in too many times."
+)
 PRICE_NAME = "PriceFull7290696200003-001-202612090900.xml"
 
 
@@ -107,6 +113,22 @@ class TestSharedPatterns(unittest.TestCase):
         )
         self.assertIsNone(default_temporary_reason(error, ErrorContext(DOWNLOAD)))
 
+    def test_ftp_530_on_a_listing_is_auth_rejected(self):
+        """publishedprices refused the Stop Market login with 530 (#284)."""
+        error = error_perm(REFUSED_LOGIN)
+        self.assertEqual(
+            default_temporary_reason(error, ErrorContext(LISTING)), AUTH_REJECTED
+        )
+        # A file keeps today's handling
+        self.assertIsNone(default_temporary_reason(error, ErrorContext(DOWNLOAD)))
+        # Another FTP 5xx on a listing stays unknown
+        self.assertEqual(
+            default_temporary_reason(
+                error_perm("500 Syntax error"), ErrorContext(LISTING)
+            ),
+            UNKNOWN,
+        )
+
     def test_cause_chain_is_read(self):
         """A wrapped timeout is still a timeout."""
         try:
@@ -151,6 +173,24 @@ class TestLaibcatalogPattern(unittest.TestCase):
         """A page that changed shape gets the same page next time (#268)."""
         error = ListingFormatError("listing: not a list")
         self.assertIsNone(self.scraper.temporary_reason(error, ErrorContext(LISTING)))
+
+
+class TestRefusedLoginSkipsThePatientRetry(unittest.IsolatedAsyncioTestCase):
+    """A refused login gets the same answer a minute later (#284)."""
+
+    async def test_auth_rejected_stops_after_one_attempt(self):
+        """call_with_patience asks once, then stops the chain."""
+        with tempfile.TemporaryDirectory() as tmp:
+            scraper = RamiLevy(file_output=DiskFileOutput(storage_path=tmp))
+        request = MagicMock(side_effect=error_perm(REFUSED_LOGIN))
+
+        async def call(timeout):
+            return request(timeout)
+
+        with self.assertRaises(ChainTemporarilyDown) as raised:
+            await scraper.call_with_patience(call, LISTING, "listing")
+        self.assertEqual(raised.exception.reason, AUTH_REJECTED)
+        self.assertEqual(request.call_count, 1)
 
 
 # ---------------------------------------------------------------- whole scrape
@@ -316,6 +356,22 @@ class TestCerberusListingFailure(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(rows[1]["stopped_reason"], f"temporary:{UNKNOWN}")
         self.assertEqual(rows[1]["error_type"], "OSError")
         self.assertIn("No route to host", rows[1]["error_message"])
+        self.assertFalse(rows[2]["completed_successfully"])
+
+    async def test_refused_login_writes_auth_rejected(self):
+        """FTP 530 on the login is listed as temporary:auth_rejected (#284)."""
+        with tempfile.TemporaryDirectory() as tmp, patch(
+            "il_supermarket_scarper.utils.network.connection._open_ftp_tls",
+            side_effect=error_perm(REFUSED_LOGIN),
+        ):
+            scraper = RamiLevy(file_output=DiskFileOutput(storage_path=tmp))
+            results = [result async for result in scraper.scrape()]
+            rows = _this_run(scraper)
+
+        self.assertEqual(results, [])
+        self.assertEqual(rows[1]["status"], "listing_failed")
+        self.assertEqual(rows[1]["stopped_reason"], f"temporary:{AUTH_REJECTED}")
+        self.assertIn("530", rows[1]["error_message"])
         self.assertFalse(rows[2]["completed_successfully"])
 
 
