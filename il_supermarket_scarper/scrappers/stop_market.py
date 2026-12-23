@@ -15,4 +15,5 @@ class StopMarket(Cerberus):
             file_output=file_output,
             status_database=status_database,
             ftp_username="Stop_Market",
+            ftp_password="^KQ7Ir8",
         )
