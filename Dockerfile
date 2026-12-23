@@ -58,6 +58,9 @@ CMD python main.py
 # run test
 FROM base as test
 
+# jq: scripts/test_ci_issue_labels.py runs .github/scripts/create_ci_issue.sh
+RUN apt-get update -y && apt-get install -y jq && apt-get clean
+
 # playwrite
 RUN npx -y playwright@1.53.0 install --with-deps
 RUN python -m  playwright install  
