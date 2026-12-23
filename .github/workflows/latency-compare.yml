@@ -20,8 +20,10 @@ on:
         required: false
         default: "0.10"
 
+# PR runs share one group per PR, so a newer push, or the PR being merged or
+# closed (cancel-closed-pr-runs.yml), cancels them. Other events keep their own group.
 concurrency:
-  group: latency-compare-${{ github.event.pull_request.number || github.ref }}
+  group: ${{ github.event_name == 'pull_request' && format('pr-latency-compare-{0}', github.event.pull_request.number) || format('latency-compare-{0}', github.ref) }}
   cancel-in-progress: true
 
 permissions:
