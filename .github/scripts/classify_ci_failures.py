@@ -9,7 +9,7 @@ markers/properties) and prints JSON to stdout:
     {
       "group": "StopMarketTestCase",
       "kind": "chain-listing-failed",
-      "tests": ["il_supermarket_scarper.scrappers.tests.test_all.StopMarketTestCase::test_scrape_one"],
+      "tests": ["...test_all.StopMarketTestCase::test_scrape_one"],
       "listing_failed": true,
       "gov_il_sync_passed": true
     }
@@ -54,6 +54,33 @@ def _group_of(classname: str, props: dict[str, str]) -> str:
     return f"{last}.py"
 
 
+def _classify_group(grp: str, items: list[dict], gov_il_sync_passed: bool) -> dict:
+    """Return the failure record (kind, tests, listing_failed) for one failed group."""
+    tests = sorted({item["test_id"] for item in items})
+    ci_kinds = {item["ci_kind"] for item in items}
+
+    lf = False
+    if grp == "gov-il" or "gov-il" in ci_kinds:
+        error_types = {item["ci_error_type"] for item in items if item["ci_error_type"]}
+        if error_types and error_types == {GOV_IL_UNREACHABLE_ERROR}:
+            kind = "gov-il-down"
+        else:
+            kind = "gov-il-drift"
+    elif "chain" in ci_kinds:
+        lf = any(item["ci_listing_failed"] for item in items)
+        kind = "chain-listing-failed" if lf else "chain-website"
+    else:
+        kind = "other"
+
+    return {
+        "group": grp,
+        "kind": kind,
+        "tests": tests,
+        "listing_failed": lf,
+        "gov_il_sync_passed": gov_il_sync_passed,
+    }
+
+
 def classify_junit_xml(xml_text: str) -> dict:
     """Parse JUnit XML text and return structured classification."""
     root = ET.fromstring(xml_text)
@@ -87,35 +114,10 @@ def classify_junit_xml(xml_text: str) -> dict:
     passed_only = sorted(passed_groups - set(failed_by_group.keys()))
     gov_il_sync_passed = "gov-il" not in failed_by_group
 
-    failed_records = []
-    for grp in sorted(failed_by_group.keys()):
-        items = failed_by_group[grp]
-        tests = sorted({item["test_id"] for item in items})
-        ci_kinds = {item["ci_kind"] for item in items}
-
-        if grp == "gov-il" or "gov-il" in ci_kinds:
-            error_types = {item["ci_error_type"] for item in items if item["ci_error_type"]}
-            if error_types and error_types == {GOV_IL_UNREACHABLE_ERROR}:
-                kind = "gov-il-down"
-            else:
-                kind = "gov-il-drift"
-            lf = False
-        elif "chain" in ci_kinds:
-            lf = any(item["ci_listing_failed"] for item in items)
-            kind = "chain-listing-failed" if lf else "chain-website"
-        else:
-            kind = "other"
-            lf = False
-
-        failed_records.append(
-            {
-                "group": grp,
-                "kind": kind,
-                "tests": tests,
-                "listing_failed": lf,
-                "gov_il_sync_passed": gov_il_sync_passed,
-            }
-        )
+    failed_records = [
+        _classify_group(grp, failed_by_group[grp], gov_il_sync_passed)
+        for grp in sorted(failed_by_group.keys())
+    ]
 
     return {
         "gov_il_sync_passed": gov_il_sync_passed,
@@ -125,6 +127,7 @@ def classify_junit_xml(xml_text: str) -> dict:
 
 
 def main(argv: list[str]) -> int:
+    """Classify the JUnit XML file named in argv[1] and print JSON to stdout."""
     if len(argv) < 2:
         print("Usage: classify_ci_failures.py <junit-xml-file>", file=sys.stderr)
         return 2

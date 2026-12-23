@@ -29,10 +29,18 @@ CLASSIFIER = _load_classifier()
 
 def _junit_xml(*cases: str) -> str:
     body = "\n".join(cases)
-    return f'<?xml version="1.0" encoding="utf-8"?><testsuites><testsuite>{body}</testsuite></testsuites>'
+    return (
+        '<?xml version="1.0" encoding="utf-8"?>'
+        f"<testsuites><testsuite>{body}</testsuite></testsuites>"
+    )
 
 
-def _tc(classname: str, name: str, props: dict[str, str] | None = None, failed: bool = False) -> str:
+def _tc(
+    classname: str,
+    name: str,
+    props: dict[str, str] | None = None,
+    failed: bool = False,
+) -> str:
     props_xml = ""
     if props:
         inner = "".join(f'<property name="{k}" value="{v}"/>' for k, v in props.items())
@@ -45,11 +53,16 @@ class TestClassifyCiFailures(unittest.TestCase):
     """Unit tests for JUnit XML classification (no magic-string log regexes)."""
 
     def test_gov_il_content_mismatch_is_drift(self):
+        """A gov.il content mismatch is classified as gov-il-drift."""
         xml = _junit_xml(
             _tc(
                 "tests.test_integration",
                 "test_update_date",
-                props={"ci_group": "gov-il", "ci_kind": "gov-il", "ci_error_type": "AssertionError"},
+                props={
+                    "ci_group": "gov-il",
+                    "ci_kind": "gov-il",
+                    "ci_error_type": "AssertionError",
+                },
                 failed=True,
             ),
             _tc(
@@ -67,6 +80,7 @@ class TestClassifyCiFailures(unittest.TestCase):
         self.assertEqual(res["passed"], ["BareketTestCase"])
 
     def test_gov_il_unreachable_is_down(self):
+        """An unreachable gov.il is classified as gov-il-down."""
         xml = _junit_xml(
             _tc(
                 "il_supermarket_scarper.utils.tests.test_status",
@@ -85,8 +99,13 @@ class TestClassifyCiFailures(unittest.TestCase):
         self.assertEqual(res["failed"][0]["kind"], "gov-il-down")
 
     def test_chain_listing_failed_vs_chain_website_and_other(self):
+        """Chain listing failures, chain website failures and other failures are told apart."""
         xml = _junit_xml(
-            _tc("tests.test_integration", "test_update_date", props={"ci_group": "gov-il", "ci_kind": "gov-il"}),
+            _tc(
+                "tests.test_integration",
+                "test_update_date",
+                props={"ci_group": "gov-il", "ci_kind": "gov-il"},
+            ),
             _tc(
                 "il_supermarket_scarper.scrappers.tests.test_all.StopMarketTestCase",
                 "test_scrape_one",
@@ -268,7 +287,7 @@ class TestCreateCiIssueShell(unittest.TestCase):
     """End-to-end tests of create_ci_issue.sh using mocked gh and curl."""
 
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = tempfile.TemporaryDirectory()  # pylint: disable=consider-using-with
         self.root = Path(self.tmp.name)
         self.bin_dir = self.root / "bin"
         self.bin_dir.mkdir()
@@ -321,9 +340,11 @@ class TestCreateCiIssueShell(unittest.TestCase):
     def _webhooks(self):
         if not self.webhook_file.exists():
             return []
-        return [json.loads(line) for line in self.webhook_file.read_text(encoding="utf-8").splitlines() if line]
+        lines = self.webhook_file.read_text(encoding="utf-8").splitlines()
+        return [json.loads(line) for line in lines if line]
 
     def test_listing_failed_promotes_on_day_2_and_respects_param(self):
+        """A chain listing failure is promoted after CI_LISTING_FAILED_DAYS scheduled days."""
         xml = _junit_xml(
             _tc(
                 "il_supermarket_scarper.scrappers.tests.test_all.StopMarketTestCase",
@@ -356,6 +377,7 @@ class TestCreateCiIssueShell(unittest.TestCase):
         self.assertEqual(len(self._webhooks()), 1)
 
     def test_chain_website_drift_promotes_on_day_3_and_resets_on_reopen(self):
+        """Chain website drift is promoted on day 3, and the streak resets on reopen."""
         fail_xml = _junit_xml(
             _tc(
                 "il_supermarket_scarper.scrappers.tests.test_all.PolizerTestCase",
@@ -381,7 +403,10 @@ class TestCreateCiIssueShell(unittest.TestCase):
 
         self._run_sync(fail_xml, "2026-12-22")
         iss = self._issues()[0]
-        self.assertEqual({l["name"] for l in iss["labels"]}, {"automation", "bug", "chain-website-drift"})
+        self.assertEqual(
+            {l["name"] for l in iss["labels"]},
+            {"automation", "bug", "chain-website-drift"},
+        )
         self.assertEqual(len(self._webhooks()), 1)
 
         self._run_sync(pass_xml, "2026-12-23")
@@ -395,11 +420,16 @@ class TestCreateCiIssueShell(unittest.TestCase):
         self.assertEqual(len(self._webhooks()), 1)
 
     def test_gov_il_drift_is_immediate(self):
+        """Gov.il drift is labeled bug on the first failure."""
         xml = _junit_xml(
             _tc(
                 "tests.test_integration",
                 "test_update_date",
-                props={"ci_group": "gov-il", "ci_kind": "gov-il", "ci_error_type": "AssertionError"},
+                props={
+                    "ci_group": "gov-il",
+                    "ci_kind": "gov-il",
+                    "ci_error_type": "AssertionError",
+                },
                 failed=True,
             ),
         )
@@ -409,6 +439,7 @@ class TestCreateCiIssueShell(unittest.TestCase):
         self.assertEqual(len(self._webhooks()), 1)
 
     def test_gov_il_down_promotes_with_param_override(self):
+        """Gov.il down is promoted after CI_GOV_IL_DOWN_DAYS scheduled days."""
         xml = _junit_xml(
             _tc(
                 "il_supermarket_scarper.utils.tests.test_status",
