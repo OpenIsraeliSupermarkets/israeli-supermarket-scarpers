@@ -48,6 +48,10 @@ When invoked:
 5. **Workflow / Docker**: If CI fails due to workflow syntax, runner assumptions, or Docker stages, fix `.github` or `Dockerfile` only as needed for the failure; avoid churning unrelated workflow files.
 6. **Report**: Summarize what failed, what you changed, and how you verified (commands run and outcome).
 
+**CI issue labels and triage**
+
+Scheduled CI syncs one issue per failing test group per `.github/CI_ISSUE_LABELS.md`. Issues labeled `investigation` are being watched for consecutive scheduled days; maintainer work starts when an issue is created as an immediate `bug` / `gov-il-drift` or promoted to `bug` + `chain-website-drift`, `error-at-the-source`, or `gov-il-down`.
+
 **ScraperStability — evidence requirement**
 
 `il_supermarket_scarper/scraper_stability.py` contains per-scraper stability rules that suppress "missing file" failures when upstream data is known to be absent.
