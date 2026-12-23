@@ -10,6 +10,12 @@ permissions:
   contents: read
   pull-requests: write
 
+# PR runs share one group per PR, so a newer push, or the PR being merged or
+# closed (cancel-closed-pr-runs.yml), cancels them. Other events keep their own group.
+concurrency:
+  group: ${{ github.event_name == 'pull_request' && format('pr-docs-{0}', github.event.pull_request.number) || format('{0}-docs', github.run_id) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   docs:
     runs-on: ubuntu-24.04

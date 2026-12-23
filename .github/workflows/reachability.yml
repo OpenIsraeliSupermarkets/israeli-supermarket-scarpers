@@ -22,9 +22,11 @@ on:
       - "scripts/check_reachability.py"
       - ".github/workflows/reachability.yml"
 
+# PR runs share one group per PR, so a newer push, or the PR being merged or
+# closed (cancel-closed-pr-runs.yml), cancels them. Other events keep their own group.
 concurrency:
-  group: reachability-${{ github.ref }}
-  cancel-in-progress: false
+  group: ${{ github.event_name == 'pull_request' && format('pr-reachability-{0}', github.event.pull_request.number) || format('reachability-{0}', github.ref) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read

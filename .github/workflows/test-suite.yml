@@ -13,8 +13,10 @@ on:
     - cron: '0 13 * * *'
   workflow_dispatch:
 
+# PR runs share one group per PR, so a newer push, or the PR being merged or
+# closed (cancel-closed-pr-runs.yml), cancels them. Other events keep their own group.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  group: ${{ github.event_name == 'pull_request' && format('pr-test-suite-{0}', github.event.pull_request.number) || format('{0}-{1}', github.workflow, github.ref) }}
   cancel-in-progress: true
 
 permissions:

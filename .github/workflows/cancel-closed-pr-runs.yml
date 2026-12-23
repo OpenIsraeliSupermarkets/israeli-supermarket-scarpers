@@ -1,0 +1,69 @@
+name: Cancel CI for closed PRs
+
+# When a PR is merged or closed, each job below joins that PR's concurrency group
+# for one PR workflow. cancel-in-progress then cancels the PR's run that is still
+# queued or running there. The jobs only print a line: no API call, no write token.
+# Runs on main after the merge use other groups, so they are never cancelled.
+
+on:
+  pull_request:
+    types: [closed]
+
+permissions: {}
+
+jobs:
+  codeql:
+    runs-on: ubuntu-24.04
+    concurrency:
+      group: pr-codeql-${{ github.event.pull_request.number }}
+      cancel-in-progress: true
+    steps:
+      - run: echo "Cancelled any open codeql run for PR #${{ github.event.pull_request.number }}"
+
+  docs:
+    runs-on: ubuntu-24.04
+    concurrency:
+      group: pr-docs-${{ github.event.pull_request.number }}
+      cancel-in-progress: true
+    steps:
+      - run: echo "Cancelled any open docs run for PR #${{ github.event.pull_request.number }}"
+
+  latency-compare:
+    runs-on: ubuntu-24.04
+    concurrency:
+      group: pr-latency-compare-${{ github.event.pull_request.number }}
+      cancel-in-progress: true
+    steps:
+      - run: echo "Cancelled any open latency-compare run for PR #${{ github.event.pull_request.number }}"
+
+  pylint:
+    runs-on: ubuntu-24.04
+    concurrency:
+      group: pr-pylint-${{ github.event.pull_request.number }}
+      cancel-in-progress: true
+    steps:
+      - run: echo "Cancelled any open pylint run for PR #${{ github.event.pull_request.number }}"
+
+  python-publish:
+    runs-on: ubuntu-24.04
+    concurrency:
+      group: pr-python-publish-${{ github.event.pull_request.number }}
+      cancel-in-progress: true
+    steps:
+      - run: echo "Cancelled any open python-publish run for PR #${{ github.event.pull_request.number }}"
+
+  reachability:
+    runs-on: ubuntu-24.04
+    concurrency:
+      group: pr-reachability-${{ github.event.pull_request.number }}
+      cancel-in-progress: true
+    steps:
+      - run: echo "Cancelled any open reachability run for PR #${{ github.event.pull_request.number }}"
+
+  test-suite:
+    runs-on: ubuntu-24.04
+    concurrency:
+      group: pr-test-suite-${{ github.event.pull_request.number }}
+      cancel-in-progress: true
+    steps:
+      - run: echo "Cancelled any open test-suite run for PR #${{ github.event.pull_request.number }}"
