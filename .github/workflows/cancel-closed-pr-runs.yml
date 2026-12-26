@@ -1,13 +1,14 @@
 name: Cancel CI for closed PRs
 
-# When a PR is merged or closed, each job below joins that PR's concurrency group
-# for one PR workflow. cancel-in-progress then cancels the PR's run that is still
-# queued or running there. The jobs only print a line: no API call, no write token.
+# When a PR is merged, closed or turned back into a draft, each job below joins
+# that PR's concurrency group for one PR workflow. cancel-in-progress then cancels
+# the PR's run that is still queued or running there. The jobs only print a line:
+# no API call, no write token.
 # Runs on main after the merge use other groups, so they are never cancelled.
 
 on:
   pull_request:
-    types: [closed]
+    types: [closed, converted_to_draft]
 
 permissions: {}
 

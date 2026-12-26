@@ -8,6 +8,8 @@ name: Latency Compare (main vs PR)
 
 on:
   pull_request:
+    # Draft PRs skip CI; it runs once the PR is marked ready for review.
+    types: [opened, synchronize, reopened, ready_for_review]
     branches: ["main"]
   workflow_dispatch:
     inputs:
@@ -39,6 +41,7 @@ env:
 
 jobs:
   compare:
+    if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
     runs-on:
       - self-hosted
       - ci

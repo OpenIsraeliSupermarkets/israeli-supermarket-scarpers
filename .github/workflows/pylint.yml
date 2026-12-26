@@ -4,6 +4,8 @@ on:
   push:
     branches: [ "main" ]
   pull_request:
+    # Draft PRs skip CI; it runs once the PR is marked ready for review.
+    types: [opened, synchronize, reopened, ready_for_review]
     branches: [ "main" ]
 
 # PR runs share one group per PR, so a newer push, or the PR being merged or
@@ -13,6 +15,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   build:
+    if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
     runs-on: ubuntu-24.04
     steps:
     - uses: actions/checkout@v3

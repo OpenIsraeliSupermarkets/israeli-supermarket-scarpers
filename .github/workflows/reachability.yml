@@ -17,6 +17,8 @@ on:
         required: false
         default: "all"
   pull_request:
+    # Draft PRs skip CI; it runs once the PR is marked ready for review.
+    types: [opened, synchronize, reopened, ready_for_review]
     branches: ["main"]
     paths:
       - "scripts/check_reachability.py"
@@ -36,6 +38,7 @@ env:
 
 jobs:
   probe-outside:
+    if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -66,6 +69,7 @@ jobs:
           path: probes/outside.json
 
   probe-israel:
+    if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
     runs-on:
       - self-hosted
       - ci
@@ -111,7 +115,9 @@ jobs:
 
   report:
     needs: [probe-outside, probe-israel]
-    if: always() && needs.probe-outside.result == 'success'
+    if: >-
+      ${{ (github.event_name != 'pull_request' || !github.event.pull_request.draft)
+          && (always() && needs.probe-outside.result == 'success') }}
     runs-on: ubuntu-24.04
     steps:
       - name: Checkout
@@ -150,7 +156,9 @@ jobs:
 
   publish:
     needs: report
-    if: always() && needs.report.result == 'success' && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    if: >-
+      ${{ (github.event_name != 'pull_request' || !github.event.pull_request.draft)
+          && (always() && needs.report.result == 'success' && github.event_name != 'pull_request' && github.ref == 'refs/heads/main') }}
     runs-on: ubuntu-24.04
     permissions:
       contents: write

@@ -4,6 +4,8 @@ on:
   push:
     branches: [ "main" ]
   pull_request:
+    # Draft PRs skip CI; it runs once the PR is marked ready for review.
+    types: [opened, synchronize, reopened, ready_for_review]
     branches: [ "main" ]
   schedule:
     # 13:00 UTC = 16:00 IDT / 15:00 IST. laibcatalog getfiles is [] after
@@ -24,6 +26,7 @@ permissions:
 
 jobs:
   build:
+    if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
     runs-on:
       - self-hosted
       - ci
@@ -92,11 +95,9 @@ jobs:
     needs: build
     # Sync issues on every scheduled/manual run, pass or fail: failing groups
     # open/comment on issues, passing groups close theirs.
-    if: >
-      always()
-      && needs.build.result != 'cancelled'
-      && github.event_name != 'pull_request'
-      && github.event_name != 'push'
+    if: >-
+      ${{ (github.event_name != 'pull_request' || !github.event.pull_request.draft)
+          && (always() && needs.build.result != 'cancelled' && github.event_name != 'pull_request' && github.event_name != 'push') }}
     runs-on: ubuntu-24.04
     permissions:
       issues: write
