@@ -20,6 +20,4 @@ jobs:
     steps:
     - uses: actions/checkout@v3
     - name: Build and run lint Docker stage
-      run: |
-        docker build --target lint -t lint-image .
-        docker run --rm lint-image
+      run: ci/lint.sh

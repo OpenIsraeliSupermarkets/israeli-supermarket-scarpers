@@ -50,17 +50,10 @@ jobs:
         with:
           python-version: "3.11"
 
-      - name: Install
-        run: |
-          python -m pip install --upgrade pip
-          pip install -e .
-
       - name: Probe scrapers
         env:
           REACHABILITY_RUNNER: "GitHub-hosted ubuntu-24.04 runner"
-        run: |
-          python -m scripts.check_reachability probe \
-            --scrapers "$SCRAPERS" --output probes/outside.json
+        run: ci/reachability-probe.sh outside probes/outside.json
 
       - name: Upload probe
         uses: actions/upload-artifact@v4
@@ -80,21 +73,10 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Build image
-        run: docker build -t reachability-probe:${{ github.run_id }} --target base .
-
       - name: Probe scrapers
-        run: |
-          mkdir -p probes
-          docker run --rm \
-            -e REACHABILITY_RUNNER="self-hosted CI runner in Israel" \
-            -e PYTHONPATH=/work \
-            -v "$GITHUB_WORKSPACE/scripts:/work/scripts:ro" \
-            -v "$GITHUB_WORKSPACE/probes:/out" \
-            -w /out \
-            reachability-probe:${{ github.run_id }} \
-            python -m scripts.check_reachability probe \
-              --scrapers "$SCRAPERS" --output /out/israel.json
+        env:
+          REACHABILITY_RUNNER: "self-hosted CI runner in Israel"
+        run: ci/reachability-probe.sh israel probes/israel.json
 
       - name: Upload probe
         uses: actions/upload-artifact@v4
@@ -102,16 +84,10 @@ jobs:
           name: probe-israel
           path: probes/israel.json
 
+      # ci/reachability-probe.sh hands probes/ back and removes its image itself.
       - name: Docker cleanup
         if: always()
-        run: |
-          # The probe runs as root (python lives under /root/.pyenv); hand
-          # probes/ back to the runner user so the next checkout can clean it.
-          docker run --rm --entrypoint chown \
-            -v "$GITHUB_WORKSPACE/probes:/out" \
-            reachability-probe:${{ github.run_id }} -R "$(id -u):$(id -g)" /out || true
-          docker rmi reachability-probe:${{ github.run_id }} 2>/dev/null || true
-          docker builder prune -f 2>/dev/null || true
+        run: docker builder prune -f 2>/dev/null || true
 
   report:
     needs: [probe-outside, probe-israel]
@@ -128,11 +104,6 @@ jobs:
         with:
           python-version: "3.11"
 
-      - name: Install
-        run: |
-          python -m pip install --upgrade pip
-          pip install -e .
-
       - name: Download probes
         uses: actions/download-artifact@v4
         with:
@@ -142,9 +113,7 @@ jobs:
 
       - name: Build report
         run: |
-          python -m scripts.check_reachability report \
-            --outside probes/outside.json --israel probes/israel.json \
-            --output-dir reachability-out
+          ci/reachability-report.sh probes reachability-out
           cat reachability-out/reachability.md >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload report

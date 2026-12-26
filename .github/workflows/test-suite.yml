@@ -41,21 +41,12 @@ jobs:
           docker 2>/dev/null 1>&2 rmi $(docker image ls --all --quiet) || true
           rm --recursive --force "$AGENT_TOOLSDIRECTORY"
           df --human-readable
-      - name: Build with Docker
-        run: docker build -t erlichsefi/israeli-supermarket-scarpers:test --target test .
-      - name: Remove all build
-        run: (docker stop scraper-test-run 2>/dev/null || true) && (docker rm scraper-test-run 2>/dev/null || true)
       - name: Test with pytest
         id: pytest
         continue-on-error: true
-        run: |
-          set -o pipefail
-          mkdir -p test-results
-          docker run --rm --name scraper-test-run \
-            -v "$PWD/test-results:/results" \
-            -e PYTEST_ADDOPTS="--junitxml=/results/junit.xml" \
-            -e DISABLED_SCRAPPERS="${{ env.DISABLED_SCRAPPERS }}" \
-            erlichsefi/israeli-supermarket-scarpers:test 2>&1 | tee pytest-log.txt
+        env:
+          DISABLED_SCRAPPERS: ${{ env.DISABLED_SCRAPPERS }}
+        run: ci/tests.sh
       - name: Docker builder prune
         if: always()
         run: docker builder prune -f
