@@ -4,6 +4,22 @@ This is a scraper for ALL the supermarket chains listed in the GOV.IL site.
 
 שקיפות מחירים (השוואת מחירים) - https://www.gov.il/he/departments/legalInfo/cpfta_prices_regulations
 
+What it does
+----
+Each scraper lists the files its chain publishes today (store files, price files and promo files, update and full) and downloads the ones not downloaded before, to a folder or to a queue. The one exception: a chain whose site is down, slow or changed is recorded as failed for that run, and the other chains go on.
+
+Inputs
+----
+- The chains' sites (HTTP, FTP and the chains' web APIs), one scraper per chain. The list of active scrapers is `ScraperFactory` in `il_supermarket_scarper/scrappers_factory.py`.
+- A status database (JSON files or MongoDB) that records which files were already downloaded.
+- The settings in [Configuration](#configuration).
+
+Outputs
+----
+- Disk mode: each file is saved under `<storage path>/<chain folder>/<file name>`; `.gz` files are extracted.
+- Queue mode: one message per file with `file_name`, `file_link`, `file_content` (bytes), `content_sha256` and `metadata`, in one in-memory queue per scraper, then an end-of-stream sentinel.
+- The status database: one record per file (downloaded, failed and why) and one completion record per scrape, with `stopped_reason` when a chain stopped early.
+
 
 
 
@@ -26,9 +42,9 @@ The test suite is scheduled to run daily, so you can see if the supermarket chai
 Status: [![Scheduled Tests](https://github.com/OpenIsraeliSupermarkets/israeli-supermarket-scarpers/actions/workflows/test-suite.yml/badge.svg?event=schedule)](https://github.com/OpenIsraeliSupermarkets/israeli-supermarket-scarpers/actions/workflows/test-suite.yml)
 
 Notice:
-- Bareket and Quik are flaky! They will not fail the testing framework, but you can still use them.
+- Some scrapers return no files under known conditions (for example Yellow's promo files on weekends, or the laibcatalog chains overnight). `ScraperStability` lists them; the tests accept an empty result only in those conditions. See [Stability check](#stability-check).
 - Most chains' sites block access from outside of Israel. See [Running outside Israel](#running-outside-israel).
-- Some chains (Victory, Mahsani Ashuk) have both a legacy source and a new API-based source. Use the `_NEW_SOURCE` variant (e.g. `VICTORY_NEW_SOURCE`, `MAHSANI_ASHUK_NEW_SOURCE`) if the primary scraper stops finding files.
+- Victory, Het Cohen and Mahsani Ashuk moved to a new source. Only the `_NEW_SOURCE` scrapers are active (`VICTORY_NEW_SOURCE`, `HET_COHEN_NEW_SOURCE`, `MAHSANI_ASHUK_NEW_SOURCE`); the legacy scrapers are deprecated.
 
 Running outside Israel
 ----
@@ -60,9 +76,9 @@ If you think you've found a bug:
 What is il_supermarket_scarper?
 -------------
 
-There are a lot of projects in GitHub trying to scrape the supermarket data, but most of them are not stable or haven't been updated for a while, it's about time there will be one codebase that does the work completely. 
+One codebase with a scraper for every chain on the gov.il list.
 
-You only need to run the following code to get all the data currently shared by the supermarkets.
+The following code downloads all the files the chains currently publish.
 
 **Simple disk-based scraping:**
 
@@ -157,7 +173,7 @@ repo directly:
 
 Running Docker
 -----------
-The docker is designed to re-run against the same configuration, in every iteration the scraper will collect the files available to download and check if the file already exists before fetching it, either by scanning the dump folder, or checking the mongo/status files.
+The docker is designed to re-run against the same configuration: in every iteration each scraper lists the files available to download and skips a file the status database already records as downloaded (see [Behavior](#behavior)).
 
 
 Build yourself:
@@ -174,10 +190,11 @@ Then running it using:
 
     docker run  -v "./dumps:/usr/src/app/dumps" \
                 -e ENABLED_SCRAPERS="BAREKET,YAYNO_BITAN" \   # see: il_supermarket_scarper/scrappers_factory.py
-                -e ENABLED_FILE_TYPES="STORE_FILE" \          # see: il_supermarket_scarper/utils/file_types.py
+                -e ENABLED_FILE_TYPES="STORE_FILE" \          # see: il_supermarket_scarper/utils/files/file_types.py
                 -e FILE_NAME_REGEX="PriceFull.*" \            # optional regex matched against file names
                 -e LIMIT=1 \                                  # number of files you would like to download (remove for unlimited)
                 -e TODAY="2024-10-23 14:35" \                 # the date to download data from
+                -e SINGLE_PASS="true" \                      # run once and exit (default: repeat every 30 min)
                 -e OUTPUT_MODE="disk" \                       # 'disk' (default) or 'queue' - where to save scraped files
                 -e STORAGE_PATH="./dumps" \                   # (optional) custom storage path for disk mode
                 erlichsefi/israeli-supermarket-scarpers
@@ -185,54 +202,50 @@ Then running it using:
 For queue output mode:
 
     docker run  -e OUTPUT_MODE="queue" \
-                -e QUEUE_TYPE="memory" \                      # 'memory' (for testing) or 'kafka'
+                -e QUEUE_TYPE="memory" \                      # 'memory' is the only queue type
                 -e SCRAPING_MAX_QUEUE_SIZE="8" \              # optional; 0 or unset is unbounded
                 erlichsefi/israeli-supermarket-scarpers
 
-For Kafka queue output:
-
-    docker run  -e OUTPUT_MODE="queue" \
-                -e QUEUE_TYPE="kafka" \
-                -e KAFKA_BOOTSTRAP_SERVERS="localhost:9092" \ # Kafka bootstrap servers
-                erlichsefi/israeli-supermarket-scarpers
+The in-memory queue lives inside the container, so queue mode is useful from Python (see the async example above) more than from `docker run`. There is no Kafka output; a program that needs one reads the queue and sends the messages on.
 
 
-Environment Variables
+Configuration
 -----------
 
-The following environment variables can be used to configure the scraper:
+Every setting, its default and what it changes is in [docs/CONFIGURATION.md](docs/CONFIGURATION.md). In short:
 
-### General Configuration
-- `ENABLED_SCRAPERS`: Comma-separated list of scrapers to enable. See `il_supermarket_scarper/scrappers_factory.py` for all available scrapers. Current options include:
-  `BAREKET`, `YAYNO_BITAN_AND_CARREFOUR`, `COFIX`, `CITY_MARKET_KIRYATGAT`, `CITY_MARKET_SHOPS`, `DOR_ALON`, `GOOD_PHARM`, `HAZI_HINAM`, `HET_COHEN`, `KESHET`, `KING_STORE`, `MAAYAN_2000`, `MAHSANI_ASHUK`, `MAHSANI_ASHUK_NEW_SOURCE`, `NETIV_HASED`, `MESHMAT_YOSEF_1`, `MESHMAT_YOSEF_2`, `OSHER_AD`, `POLIZER`, `RAMI_LEVY`, `SALACH_DABACH`, `SHEFA_BARCART_ASHEM`, `SHUFERSAL`, `SHUK_AHIR`, `STOP_MARKET`, `SUPER_PHARM`, `SUPER_YUDA`, `SUPER_SAPIR`, `FRESH_MARKET_AND_SUPER_DOSH`, `QUIK`, `TIV_TAAM`, `VICTORY`, `VICTORY_NEW_SOURCE`, `YELLOW`, `YOHANANOF`, `ZOL_VEBEGADOL`, `WOLT`
-- `ENABLED_FILE_TYPES`: Comma-separated list of file types to download (e.g., "STORE_FILE,PRICE_FILE"). See `il_supermarket_scarper/utils/file_types.py` for all available types.
-- `FILE_NAME_REGEX`: Regular expression matched against file names with `re.search`. If unset, all discovered files are eligible.
-- `LIMIT`: Maximum number of files to download (optional, no limit if not specified). Files with `NULL` or `0000000000000` in their name are downloaded too but not counted.
-- `NUMBER_OF_PROCESSES`: Number of parallel processes to use (default: 5).
-- `TODAY`: Date to download data from, in format "YYYY-MM-DD HH:MM" (e.g., "2024-10-23 14:35").
-- `SCRAPER_DOWNLOAD_DEADLINE_SECONDS`: Time limit for one attempt at downloading one file (default: `1200`, 20 min). Each read also has its own 30 s timeout; this one ends transfers that keep trickling bytes. Applies to FTP, HTTP and the wget fallback.
-- `SCRAPER_DOWNLOAD_TOTAL_SECONDS`: Time limit for all attempts at one file, retry waits and the wget fallback included (default: `2400`, 40 min). When it runs out the file is recorded as failed and the scrape moves on.
-- `SCRAPER_SPOOL_MIN_BYTES`: Downloads at least this big (default: `50000000`, 50 MB) are written to a temp file instead of memory, and extracted, hashed and saved to disk in chunks. With `OUTPUT_MODE=queue` the message still carries the whole file.
-- `SCRAPER_CHAIN_BUDGET_SECONDS`: Time limit for one chain's whole scrape (default: `10800`, 3 h). When it runs out, the download in flight is cut off and the remaining files are recorded as failed (`not attempted: budget_exceeded`); other chains go on.
-- `SCRAPER_BREAKER_FAILURES`: Network failures in a row (timeouts, resets, 5xx, 429) after which a chain stops and its remaining files are recorded as failed (`not attempted: circuit_open`) (default: `5`). A missing or refused file doesn't count. The scrape's completion status carries `stopped_reason`.
+- What to scrape: `ENABLED_SCRAPERS`, `ENABLED_FILE_TYPES`, `FILE_NAME_REGEX`, `LIMIT`, `TODAY`, `DISABLED_SCRAPPERS`.
+- How it runs: `SINGLE_PASS`, `NUMBER_OF_PROCESSES`.
+- Where files go: `OUTPUT_MODE` (`disk` or `queue`), `STORAGE_PATH`, `QUEUE_TYPE` (`memory` only), `SCRAPING_MAX_QUEUE_SIZE`.
+- Where status is kept: `STATUS_DATABASE_TYPE` (`json` or `mongo`), `STATUS_DATABASE_PATH`.
+- Limits: `SCRAPER_DOWNLOAD_DEADLINE_SECONDS`, `SCRAPER_DOWNLOAD_TOTAL_SECONDS`, `SCRAPER_CHAIN_BUDGET_SECONDS`, `SCRAPER_BREAKER_FAILURES`, `SCRAPER_PATIENCE_FACTOR`, `SCRAPER_SPOOL_MIN_BYTES`.
+- Health check: `TIMEOUT_IN_SECONDS`.
 
-### Output Configuration
-- `OUTPUT_MODE`: Where to save scraped files (default: "disk")
-  - `disk`: Save files to local filesystem
-  - `queue`: Send files to a message queue
+`main.py` stops with `ValueError` on an unknown scraper, file type, mode or a malformed value.
 
-#### Disk Output Mode (default)
-- `STORAGE_PATH`: Custom storage path for files (optional, uses default if not specified).
+The active scrapers: `BAREKET`, `YAYNO_BITAN_AND_CARREFOUR`, `CITY_MARKET_KIRYATGAT`, `CITY_MARKET_SHOPS`, `DOR_ALON`, `GOOD_PHARM`, `HAZI_HINAM`, `HET_COHEN_NEW_SOURCE`, `KESHET`, `KING_STORE`, `MAAYAN_2000`, `MAHSANI_ASHUK_NEW_SOURCE`, `NETIV_HASED`, `MESHMAT_YOSEF_1`, `MESHMAT_YOSEF_2`, `OSHER_AD`, `POLIZER`, `RAMI_LEVY`, `SALACH_DABACH`, `SHEFA_BARCART_ASHEM`, `SHUFERSAL`, `SHUK_AHIR`, `STOP_MARKET`, `SUPER_PHARM`, `SUPER_YUDA`, `SUPER_SAPIR`, `FRESH_MARKET_AND_SUPER_DOSH`, `TIV_TAAM`, `VICTORY_NEW_SOURCE`, `YELLOW`, `YOHANANOF`, `ZOL_VEBEGADOL`, `WOLT`. Deprecated scrapers (`VICTORY`, `QUIK`, `HET_COHEN`, `MAHSANI_ASHUK`, `COFIX`, `MEGA`, `CITY_MARKET_GIVATAYIM`, `CITY_MARKET_KIRYATONO`) stay in the enum for their folder names but are not run.
 
-#### Queue Output Mode
-- `QUEUE_TYPE`: Type of queue to use (required when OUTPUT_MODE="queue")
-  - `memory`: In-memory queue (useful for testing)
-  - `kafka`: Apache Kafka message queue
-- `SCRAPING_MAX_QUEUE_SIZE`: Maximum messages held in the in-memory queue (default: `0`, unbounded). Same as `max_queue_size` in `output_configuration`. When the cap is reached, scrapers wait for the consumer instead of keeping every downloaded file in memory. The end-of-stream sentinel is still queued once a slot frees.
+Behavior
+-----------
 
+- **Repeat:** with `SINGLE_PASS=false` (the `main.py` default), each scraper runs, waits 30 minutes and runs again; it stops when `LIMIT` files were downloaded, or, when `TODAY` is set, once that day has passed and a run finds no new files.
+- **No re-download:** a file whose listing (file name, link and size) the status database already records is skipped; the exception is a file named in `re_download`, which is downloaded and sent again. The same file name with a different listing is downloaded and replaces the older file.
+- **Filters before the limit:** `LIMIT` counts only files that pass every listing filter (already downloaded, store, file name, file type, date); files with `NULL` or `0000000000000` in their name are downloaded but not counted.
+- **One file's time limit:** a download that runs past `SCRAPER_DOWNLOAD_DEADLINE_SECONDS` (one attempt) or `SCRAPER_DOWNLOAD_TOTAL_SECONDS` (all attempts) is recorded as failed, and the scraper moves to the next file.
+- **One chain's time limit:** a chain that runs past `SCRAPER_CHAIN_BUDGET_SECONDS`, or has `SCRAPER_BREAKER_FAILURES` network failures in a row, stops; its remaining files are recorded as failed and the next run tries them again. Other chains go on.
+- **Temporary errors:** a temporary chain-side error gets one retry with a longer timeout; if that fails, the chain stops for this run with `stopped_reason="temporary:<reason>"`. It is never read as "the chain published nothing".
+- **Empty listing:** a scraper that finds no files is not disabled; `ScraperStability` says whether an empty result is expected for that call.
+- **Big files:** a download of `SCRAPER_SPOOL_MIN_BYTES` or more is held in a temp file, not in memory; queue messages still carry the whole file.
+- **Health check:** the Docker health check fails when any enabled scraper's status database was not modified in the last `TIMEOUT_IN_SECONDS`.
 
-##### Kafka Queue
-- `KAFKA_BOOTSTRAP_SERVERS`: Kafka bootstrap servers (default: "localhost:9092").
+How it runs and ships
+-----------
+
+- **Run locally:** `pip install -e .`, then `python main.py` with the settings above, or use the Python examples above.
+- **Tests:** `docker build -t scraper-test --target test . && docker run --rm scraper-test` runs pytest in the test image (the chain tests reach the live sites, so run them from Israel). `./run_ci.sh` runs tests, lint, docs and the package check the way CI does. `./test_e2e.sh` runs the Docker image end to end.
+- **CI:** `test-suite.yml` runs the tests on every PR and push to `main`, and daily at 13:00 UTC on the project's runner in Israel; a failing chain opens or updates an issue. `pylint.yml`, `codeql.yml` and `docs.yml` run on PRs too.
+- **Release:** on a Saturday or Sunday, a green scheduled test run starts `weekly-release.yml`. If `main` changed since the last `v*` tag, it bumps the patch version in `setup.py`, tags and publishes a GitHub release; otherwise it does nothing. The release triggers `python-publish.yml` (PyPI package `il-supermarket-scraper`) and `docker-publish.yml` (Docker image).
+- **Reachability:** `reachability.yml` runs every Monday 06:00 UTC and publishes the report to the `reports` branch (see [Running outside Israel](#running-outside-israel)).
 
 
 Contributing
@@ -248,4 +261,4 @@ If you need help getting started, don't hesitate to contact me.
 Development status
 ------------------
 
-IL SuperMarket Scraper is beta software, as far as i see devlopment stoped until new issues will be found.
+Beta. Scrapers change when a chain changes its site; the daily test run shows when that happens.
