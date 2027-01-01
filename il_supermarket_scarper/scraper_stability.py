@@ -544,7 +544,7 @@ class MeshnatYosef1WorkerOutage(DoNotPublishPromo):
         ):
             return True
         return (
-            cls.outage_expiration_date() > datetime.now()
+            cls.outage_expiration_date() > _now().replace(tzinfo=None)
             and cls.listing_worker_failing()
         )
 
@@ -645,14 +645,14 @@ class ScraperStability(Enum):
                 when_date=when_date,
                 utilize_date_param=utilize_date_param,
             )
-            and stabler.pass_expiration_date() > datetime.now()
+            and stabler.pass_expiration_date() > _now().replace(tzinfo=None)
         )
 
         if expected_to_fail:
             Logger.warning(
                 f"scraper {scraper_enum} is not stable, "
                 f"pass_expiration_date: {stabler.pass_expiration_date().strftime('%Y-%m-%d')}, "
-                f"datetime.now(): {datetime.now().strftime('%Y-%m-%d')}"
+                f"datetime.now(): {_now().replace(tzinfo=None).strftime('%Y-%m-%d')}"
             )
         return expected_to_fail
 
@@ -680,7 +680,7 @@ class ScraperStability(Enum):
         if cls.kind_of(scraper_enum) is not ScraperKind.EDGE_CASE:
             return False
         stabler = cls[scraper_enum].value
-        if stabler.pass_expiration_date() <= datetime.now():
+        if stabler.pass_expiration_date() <= _now().replace(tzinfo=None):
             return False
         params = {
             "limit": limit,
